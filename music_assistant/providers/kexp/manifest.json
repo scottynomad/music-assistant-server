@@ -3,7 +3,7 @@
   "domain": "kexp",
   "stage": "beta",
   "name": "KEXP",
-  "description": "Stream KEXP 90.3 FM from Seattle, with each song, its album art and the DJ's notes from the station's live playlist.",
+  "description": "Stream KEXP 90.3 FM from Seattle, where the music matters.",
   "codeowners": ["@scottynomad"],
   "provides": ["radio"],
   "requirements": [],

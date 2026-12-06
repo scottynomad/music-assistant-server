@@ -28,6 +28,8 @@ from music_assistant.providers.kexp.helpers import (
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+GOLD_RECORD = "http://ma.local/imageproxy/gold-record"
+
 # KEXP spells the artist with a Unicode hyphen
 Q_TIP = "Q\u2010Tip"
 
@@ -198,12 +200,21 @@ def test_a_song_without_notes_or_show_has_no_description() -> None:
     assert metadata.description is None
 
 
-def test_a_song_without_art_shows_the_host() -> None:
-    """A song without album art takes the show's picture."""
-    song = replace(parse_plays(_fixture("plays"))[0], image_url=None)
-    metadata = build_stream_metadata(song, parse_show(_fixture("show")), song.airdate)
+def test_a_song_with_art_never_shows_the_gold_record() -> None:
+    """The album art of a song wins over the gold record."""
+    song = parse_plays(_fixture("plays"))[0]
+    metadata = build_stream_metadata(song, None, song.airdate, no_artwork_url=GOLD_RECORD)
     assert metadata is not None
-    assert metadata.image_url == HOST_PHOTO
+    assert metadata.image_url == song.image_url
+
+
+def test_a_song_without_art_shows_the_gold_record() -> None:
+    """A song without album art shows the gold record, never the host's picture."""
+    song = replace(parse_plays(_fixture("plays"))[0], image_url=None)
+    show = parse_show(_fixture("show"))
+    metadata = build_stream_metadata(song, show, song.airdate, no_artwork_url=GOLD_RECORD)
+    assert metadata is not None
+    assert metadata.image_url == GOLD_RECORD
 
 
 def test_an_air_break_shows_the_show() -> None:

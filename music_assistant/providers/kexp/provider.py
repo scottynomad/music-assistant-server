@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
 from collections import OrderedDict
@@ -9,12 +10,13 @@ from collections.abc import Sequence
 from typing import Any
 
 import aiohttp
-from music_assistant_models.enums import ContentType, MediaType, StreamType
+from music_assistant_models.enums import ContentType, ImageType, MediaType, StreamType
 from music_assistant_models.errors import MediaNotFoundError, UnplayableMediaError
 from music_assistant_models.media_items import (
     AudioFormat,
     BrowseFolder,
     ItemMapping,
+    MediaItemImage,
     MediaItemType,
     Radio,
     SearchResults,
@@ -30,6 +32,8 @@ from music_assistant.models.music_provider import MusicProvider
 
 from .constants import (
     API_TIMEOUT,
+    NO_ARTWORK_FILE,
+    NO_ARTWORK_PATH,
     PLAYS_CACHE_TTL,
     PLAYS_LIMIT,
     PLAYS_URL,
@@ -144,6 +148,16 @@ class KexpProvider(MusicProvider):
         """Browse this provider's items: the station."""
         return [parse_radio(self.instance_id, self.domain)]
 
+    async def resolve_image(self, path: str) -> str | bytes | None:
+        """
+        Resolve an image path of this provider to the image.
+
+        :param path: The image path: a URL, or the path of the gold record.
+        """
+        if path != NO_ARTWORK_PATH:
+            return path
+        return await asyncio.to_thread(NO_ARTWORK_FILE.read_bytes)
+
     async def _update_stream_metadata(
         self, stream_details: StreamDetails, elapsed_time: int
     ) -> None:
@@ -169,7 +183,7 @@ class KexpProvider(MusicProvider):
         if named is not None:
             if named.is_track:
                 data[LAST_SONG_KEY] = named.airdate
-            # the stream names a play only once the DJ logged it, well after it started, so
+            # the stream names a play only once the DJ logged it, sometimes well after it started, so
             # a play it names is heard even when the playlist's clock says not yet
             if heard is None or named.airdate > heard.airdate:
                 heard = named
@@ -181,7 +195,7 @@ class KexpProvider(MusicProvider):
                 1, min(STREAM_METADATA_UPDATE_INTERVAL, due_in)
             )
         show = await self._get_show(heard.show_id) if heard and heard.show_id else None
-        metadata = build_stream_metadata(heard, show, now, heard_since)
+        metadata = build_stream_metadata(heard, show, now, heard_since, self._no_artwork_url())
         if not same_display(stream_details.stream_metadata, metadata):
             stream_details.stream_metadata = metadata
             self.logger.debug(
@@ -189,6 +203,16 @@ class KexpProvider(MusicProvider):
                 stream_details.item_id,
                 metadata.title if metadata else None,
             )
+
+    def _no_artwork_url(self) -> str:
+        """Return the address of the gold record shown for a song without album art."""
+        image = MediaItemImage(
+            type=ImageType.THUMB,
+            path=NO_ARTWORK_PATH,
+            provider=self.instance_id,
+            remotely_accessible=False,
+        )
+        return self.mass.metadata.get_image_url(image)
 
     @staticmethod
     def _heard_since(data: dict[str, Any], play: KexpPlay, now: float) -> float:

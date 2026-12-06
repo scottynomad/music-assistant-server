@@ -1,5 +1,7 @@
 """Constants for the KEXP provider."""
 
+from pathlib import Path
+
 import aiohttp
 
 # KEXP's public playlist service, the one behind the playlist on kexp.org.
@@ -20,6 +22,11 @@ STATION_NAME = "KEXP 90.3 FM"
 STATION_DESCRIPTION = "Where the Music Matters"
 STATION_IMAGE_URL = "https://www.kexp.org/static/assets/img/KEXP_ios_safari_152px.png"
 
+# A gold record, shown for a song the playlist has no album art for. It ships with the
+# provider and reaches players through the image proxy, under this path.
+NO_ARTWORK_PATH = "kexp://no_artwork.jpg"
+NO_ARTWORK_FILE = Path(__file__).parent / "media" / "no_artwork.jpg"
+
 # Seconds the audio trails the playlist: a play's airdate is when it went on air, while
 # listeners hear it after the stream's own delay and the buffers of the server and the
 # player, about 5 seconds by ear on a Sonos speaker.
@@ -36,7 +43,7 @@ PLAYS_CACHE_TTL = 5
 
 # A song logged this long ago (seconds) is no longer taken for what plays: the show is
 # shown instead.
-STALE_TRACK_AGE = 20 * 60
+STALE_TRACK_AGE = 16 * 60
 
 # How many shows to keep in memory; a show runs for hours, so only the latest few matter.
 SHOW_CACHE_SIZE = 4

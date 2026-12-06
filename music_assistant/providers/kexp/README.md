@@ -8,10 +8,10 @@ playlist service (`https://api.kexp.org/v2/`), the one behind the playlist on ke
 ## What a listener sees
 
 The DJs log every song as it goes on air. For each song the provider shows the title, artist and
-album, the album art the playlist links to, and a description: the show and its hosts, whether
-the song is a live performance, a listener request or by a local artist, and the notes the DJ
-wrote about it. A player without an album line shows the first line of the description, the
-show, in its place.
+album, the album art the playlist links to (or a gold record when it links none), and a
+description: the show and its hosts, whether the song is a live performance, a listener request
+or by a local artist, and the notes the DJ wrote about it. A player without an album line shows
+the first line of the description, the show, in its place.
 
 Between songs the DJ talks. The playlist logs those air breaks without a song, and the provider
 shows the show instead: the program as title, the hosts as artist, and the host's picture. A
@@ -24,11 +24,8 @@ A play's airdate is when it went on air in the studio. The listener hears it aft
 stream's own delay and the buffers of the server and the player, about 5 seconds by ear on a
 Sonos speaker (`STREAM_DELAY`). The provider asks for the latest five plays and shows the latest
 one that is at least that old. A play the DJ already logged but the listener doesn't hear yet
-sets the next update for the moment it is due.
-
-The DJ logs a song 15 to 45 seconds after it starts, and the playlist only lists it then, so
-the title trails the music by about that much. Asking every 5 seconds keeps it from trailing by
-more.
+sets the next update for the moment it is due. Plays that are logged after the song starts catch
+up within `STREAM_DELAY` seconds.
 
 The stream also names each song in its ICY titles, once the DJ logs it and without art or
 album, and names the host and the program ("Troy Nelson - Variety Mix") during an air break.
@@ -55,3 +52,6 @@ is on display stays.
 The provider icons (`icon.svg`, `icon_monochrome.svg`) redraw the four bars of the KEXP logo.
 The station image is loaded from kexp.org and is not part of this repository. The logo and the
 name belong to KEXP; Music Assistant is not connected with the station.
+
+The gold record (`media/no_artwork.jpg`) was drawn for this provider. It reaches players through
+the image proxy, which asks the provider for it by its path.

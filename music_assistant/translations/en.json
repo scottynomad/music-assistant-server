@@ -1964,7 +1964,7 @@
   "provider.jellyfin.setup_flow.quick_connect.title": "Connect to Jellyfin",
   "provider.jellyfin.setup_flow.quick_connect_approval.description": "Enter code {0} in Jellyfin Quick Connect to approve this connection.",
   "provider.jellyfin.setup_flow.quick_connect_approval.title": "Approve Music Assistant",
-  "provider.kexp.manifest.description": "Stream KEXP 90.3 FM from Seattle, with each song, its album art and the DJ's notes from the station's live playlist.",
+  "provider.kexp.manifest.description": "Stream KEXP 90.3 FM from Seattle, where the music matters.",
   "provider.kion_music.config_entries.base_url.description": "API endpoint base URL. Only change if KION Music changes their API endpoint. Default: {0}",
   "provider.kion_music.config_entries.base_url.label": "API Base URL",
   "provider.kion_music.config_entries.codecs.description": "Comma-separated codec list to override quality-based defaults. Leave empty to use defaults. Example: 'flac-mp4,flac,aac-mp4,aac,mp3'.",

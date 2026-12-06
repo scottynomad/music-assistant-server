@@ -211,7 +211,11 @@ def heard_play(plays: list[KexpPlay], at: float) -> tuple[KexpPlay | None, KexpP
 
 
 def build_stream_metadata(
-    play: KexpPlay | None, show: KexpShow | None, at: float, heard_since: float | None = None
+    play: KexpPlay | None,
+    show: KexpShow | None,
+    at: float,
+    heard_since: float | None = None,
+    no_artwork_url: str | None = None,
 ) -> StreamMetadata | None:
     """
     Build the stream metadata for what the listener hears, or None to show the station.
@@ -220,6 +224,7 @@ def build_stream_metadata(
     :param show: The show the entry belongs to, when known.
     :param at: The current time (epoch seconds), for the elapsed time.
     :param heard_since: When the listener reached the entry (epoch seconds), when known.
+    :param no_artwork_url: The image to show for a song without album art.
     """
     if play is not None and play.is_track and at - play.airdate < STALE_TRACK_AGE:
         heard_from = heard_since if heard_since is not None else play.airdate + STREAM_DELAY
@@ -227,7 +232,7 @@ def build_stream_metadata(
             title=play.song or "",
             artist=play.artist,
             album=play.album,
-            image_url=play.image_url or (show.image_url if show else None),
+            image_url=play.image_url or no_artwork_url,
             description=_track_description(play, show),
             elapsed_time=max(0, at - heard_from),
             elapsed_time_last_updated=at,

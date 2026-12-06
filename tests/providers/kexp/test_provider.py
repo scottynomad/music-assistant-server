@@ -18,6 +18,7 @@ from music_assistant.controllers.streams.constants import (
 from music_assistant.helpers.datetime import from_iso_string
 from music_assistant.providers.kexp import SUPPORTED_FEATURES
 from music_assistant.providers.kexp.constants import (
+    NO_ARTWORK_PATH,
     PLAYS_URL,
     STREAM_DELAY,
     STREAM_METADATA_UPDATE_INTERVAL,
@@ -169,6 +170,36 @@ async def test_a_failed_request_keeps_the_display(provider: KexpProvider) -> Non
         await provider._update_stream_metadata(details, 0)
     assert details.stream_metadata is shown
     assert details.stream_metadata_update_interval == STREAM_METADATA_UPDATE_INTERVAL
+
+
+async def test_a_song_without_art_shows_the_gold_record(provider: KexpProvider) -> None:
+    """A song the playlist has no album art for shows the gold record of the provider."""
+    plays = _fixture("plays")
+    no_art = {**plays, "results": [{**plays["results"][0], "image_uri": ""}, *plays["results"][1:]]}
+    provider._fetch_json = _service(plays=no_art)  # type: ignore[method-assign]
+    get_image_url = cast("MagicMock", provider.mass.metadata.get_image_url)
+    get_image_url.return_value = "http://ma.local/imageproxy/gold-record"
+    with patch(TIME, return_value=TALIB_ON_AIR + STREAM_DELAY + 60):
+        details = await provider.get_stream_details("kexp", MediaType.RADIO)
+    assert details.stream_metadata is not None
+    assert details.stream_metadata.title == "Put It in the Air"
+    assert details.stream_metadata.image_url == "http://ma.local/imageproxy/gold-record"
+    image = get_image_url.call_args.args[0]
+    assert (image.path, image.provider, image.remotely_accessible) == (
+        NO_ARTWORK_PATH,
+        provider.instance_id,
+        False,
+    )
+
+
+async def test_resolve_image_serves_the_gold_record(provider: KexpProvider) -> None:
+    """The gold record is served from the provider, any other image path stays as it is."""
+    gold_record = await provider.resolve_image(NO_ARTWORK_PATH)
+    assert isinstance(gold_record, bytes)
+    assert gold_record.startswith(b"\xff\xd8")
+    assert await provider.resolve_image("https://example.com/art.jpg") == (
+        "https://example.com/art.jpg"
+    )
 
 
 async def test_an_air_break_shows_the_show(provider: KexpProvider) -> None:
