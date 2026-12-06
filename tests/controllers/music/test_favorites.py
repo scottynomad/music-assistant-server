@@ -386,6 +386,7 @@ async def test_currently_playing_track_carries_the_favorite_of_the_user_who_asks
     queue = MagicMock(queue_id="player1")
     queue.current_item.media_item = MagicMock(media_type=MediaType.RADIO) if radio else track
     queue.current_item.streamdetails.stream_title = "Playing Artist - Currently Playing"
+    queue.current_item.streamdetails.stream_metadata.uri = None
     players = PlayerController.__new__(PlayerController)
     players.mass = mass
 
