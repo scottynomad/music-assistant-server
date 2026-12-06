@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections import OrderedDict
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -14,7 +13,11 @@ from urllib.parse import urlsplit
 
 import aiohttp
 from music_assistant_models.enums import ContentType, ImageType, MediaType, StreamType
-from music_assistant_models.errors import MediaNotFoundError, UnplayableMediaError
+from music_assistant_models.errors import (
+    MediaNotFoundError,
+    ProviderUnavailableError,
+    UnplayableMediaError,
+)
 from music_assistant_models.media_items import (
     AudioFormat,
     BrowseFolder,
@@ -28,6 +31,7 @@ from music_assistant_models.media_items import (
 )
 from music_assistant_models.streamdetails import StreamDetails
 
+from music_assistant.controllers.cache import use_cache
 from music_assistant.controllers.streams.constants import (
     STREAMDETAILS_INBAND_TITLE_HANDOFF_KEY,
     STREAMDETAILS_INBAND_TITLE_KEY,
@@ -39,7 +43,6 @@ from music_assistant.helpers.podcast_parsers import (
     parse_podcast,
     parse_podcast_episode,
 )
-from music_assistant.helpers.throttle_retry import Throttler
 from music_assistant.models.music_provider import MusicProvider
 
 from .archive import (
@@ -58,27 +61,28 @@ from .archive import (
     show_episode,
 )
 from .constants import (
-    API_TIMEOUT,
     ARCHIVE_BITRATE,
     ARCHIVE_CHUNK_SIZE,
     ARCHIVE_RETRIES,
+    ARCHIVE_RETRY_DELAY,
     ARCHIVE_TIMEOUT,
     ARCHIVE_URL,
     MAX_ARCHIVE_FILES,
     NO_ARTWORK_FILE,
     NO_ARTWORK_PATH,
     OMNY_PROGRAMS_URL,
-    PAST_SHOW_CACHE_SIZE,
+    PAST_SHOW_CACHE_TTL,
     PAST_SHOW_DAYS,
+    PAST_SHOW_UPDATE_INTERVAL,
     PAST_SHOWS_FOLDER,
-    PLAYS_CACHE_TTL,
     PLAYS_LIMIT,
+    PLAYS_MAX_AGE,
+    PLAYS_MIN_INTERVAL,
     PLAYS_URL,
     PODCAST_FEED_CACHE_TTL,
     PODCASTS_CACHE_TTL,
     PODCASTS_FOLDER,
-    RATE_LIMITED_BACKOFF,
-    SHOW_CACHE_SIZE,
+    SHOW_CACHE_TTL,
     SHOW_PLAYS_LIMIT,
     SHOW_PLAYS_PAGES,
     SHOW_URL,
@@ -90,6 +94,8 @@ from .constants import (
     STREAM_DELAY,
     STREAM_METADATA_UPDATE_INTERVAL,
     STREAM_URL,
+    UNLISTED_TITLE_INTERVAL,
+    UNLISTED_TITLE_WINDOW,
 )
 from .helpers import (
     KexpPlay,
@@ -103,11 +109,16 @@ from .helpers import (
     same_display,
 )
 from .podcasts import KexpPodcast, matches_query, parse_programs, podcast_item
+from .service import SERVICE_ERRORS, WebService
 
 # Keys in StreamDetails.data: the airdate of the last song the stream named, and the
 # entry the listener hears with the time they reached it.
 LAST_SONG_KEY = "kexp_last_song"
 HEARD_KEY = "kexp_heard"
+
+# Key in StreamDetails.data: a title the stream named that the playlist doesn't list, and since
+# when it doesn't.
+UNLISTED_TITLE_KEY = "kexp_unlisted_title"
 
 # Keys in StreamDetails.data of a past show: the show, and the stretches of archive files
 # that play it.
@@ -122,14 +133,11 @@ ARCHIVE_LOOKUP_MARGIN = 30
 class KexpProvider(MusicProvider):
     """KEXP Music Provider for Music Assistant."""
 
-    _throttler: Throttler
-    _plays_cache: tuple[float, list[KexpPlay]] | None
-    _shows: OrderedDict[int, KexpShow]
-    _podcasts_cache: tuple[float, list[KexpPodcast]] | None
-    _past_shows_cache: tuple[float, list[PastShow]] | None
-    _show_plays: OrderedDict[int, list[KexpPlay]]
-    _archive_parts: OrderedDict[int, list[ArchivePart]]
-    _paused_until: dict[str, float]
+    _kexp: WebService
+    _omny: WebService
+    _latest_plays: list[KexpPlay] | None
+    _plays_asked_at: float
+    _plays_lock: asyncio.Lock
 
     @property
     def max_concurrent_streams(self) -> None:
@@ -145,14 +153,11 @@ class KexpProvider(MusicProvider):
 
     async def handle_async_init(self) -> None:
         """Handle async initialization of the provider."""
-        self._throttler = Throttler(rate_limit=2, period=1.0)
-        self._plays_cache = None
-        self._shows = OrderedDict()
-        self._podcasts_cache = None
-        self._past_shows_cache = None
-        self._show_plays = OrderedDict()
-        self._archive_parts = OrderedDict()
-        self._paused_until = {}
+        self._kexp = WebService(self.mass, self.logger, "KEXP")
+        self._omny = WebService(self.mass, self.logger, "Omny")
+        self._latest_plays = None
+        self._plays_asked_at = 0.0
+        self._plays_lock = asyncio.Lock()
 
     async def get_radio(self, prov_radio_id: str) -> Radio:
         """Get full radio details by id."""
@@ -343,18 +348,25 @@ class KexpProvider(MusicProvider):
             await self._update_past_show_metadata(stream_details, elapsed_time)
             return
         stream_details.stream_metadata_update_interval = STREAM_METADATA_UPDATE_INTERVAL
-        plays = await self._get_latest_plays()
+        if stream_details.data is None:
+            stream_details.data = {}
+        data = stream_details.data
+        heard_title = str(data.get(STREAMDETAILS_INBAND_TITLE_KEY) or "").strip()
+        plays = await self._get_latest_plays(data, heard_title)
         if plays is None:
             # without an answer, what is on display stays
             return
         now = time.time()
-        if stream_details.data is None:
-            stream_details.data = {}
-        data = stream_details.data
         heard, upcoming = heard_play(plays, now)
         heard_since = None
-        heard_title = str(data.get(STREAMDETAILS_INBAND_TITLE_KEY) or "").strip()
         named = named_play(plays, heard_title, data.get(LAST_SONG_KEY)) if heard_title else None
+        if heard_title and named is None:
+            # the DJ may log the song a little after the stream names it: ask again soon, for a
+            # while, and then leave it to the regular update
+            unlisted_since = _unlisted_since(data, heard_title, now)
+            data[UNLISTED_TITLE_KEY] = (heard_title, unlisted_since)
+            if now - unlisted_since < UNLISTED_TITLE_WINDOW:
+                stream_details.stream_metadata_update_interval = UNLISTED_TITLE_INTERVAL
         if named is not None:
             if named.is_track:
                 data[LAST_SONG_KEY] = named.airdate
@@ -367,7 +379,7 @@ class KexpProvider(MusicProvider):
             # the DJ logged a play the listener doesn't hear yet: ask again once they do
             due_in = math.ceil(upcoming.airdate + STREAM_DELAY - now)
             stream_details.stream_metadata_update_interval = max(
-                1, min(STREAM_METADATA_UPDATE_INTERVAL, due_in)
+                1, min(stream_details.stream_metadata_update_interval, due_in)
             )
         show = await self._get_show(heard.show_id) if heard and heard.show_id else None
         metadata = build_stream_metadata(heard, show, now, heard_since, self._no_artwork_url())
@@ -404,17 +416,39 @@ class KexpProvider(MusicProvider):
             data[HEARD_KEY] = (play.play_id, since)
         return float(since)
 
-    async def _get_latest_plays(self) -> list[KexpPlay] | None:
-        """Get the latest entries of the playlist, the latest first, or None if unavailable."""
-        now = time.time()
-        if self._plays_cache is not None and now - self._plays_cache[0] < PLAYS_CACHE_TTL:
-            return self._plays_cache[1]
-        data = await self._fetch_json(PLAYS_URL, {"format": "json", "limit": PLAYS_LIMIT})
-        if data is None:
-            return None
-        plays = parse_plays(data)
-        self._plays_cache = (now, plays)
-        return plays
+    async def _get_latest_plays(self, data: dict[str, Any], title: str) -> list[KexpPlay] | None:
+        """
+        Get the latest entries of the playlist, the latest first, or None if unavailable.
+
+        The plays asked for last are taken as they are for a while, and all players of the
+        station share them. They are asked for again sooner when the stream names a title they
+        don't list.
+
+        :param data: The data of the playing stream.
+        :param title: The title the stream names where the listener is, or an empty string.
+        """
+        async with self._plays_lock:
+            plays = self._latest_plays
+            now = time.time()
+            since_asked = now - self._plays_asked_at
+            title_unlisted = (
+                bool(title)
+                and now - _unlisted_since(data, title, now) < UNLISTED_TITLE_WINDOW
+                and (plays is None or named_play(plays, title, data.get(LAST_SONG_KEY)) is None)
+            )
+            if since_asked >= PLAYS_MAX_AGE or (
+                since_asked >= PLAYS_MIN_INTERVAL and (plays is None or title_unlisted)
+            ):
+                self._plays_asked_at = now
+                try:
+                    answer = await self._fetch_json(
+                        PLAYS_URL, {"format": "json", "limit": PLAYS_LIMIT}
+                    )
+                except SERVICE_ERRORS as err:
+                    self.logger.debug("Could not get KEXP's playlist: %s", err)
+                else:
+                    self._latest_plays = parse_plays(answer)
+            return self._latest_plays
 
     async def _get_show(self, show_id: int) -> KexpShow | None:
         """
@@ -422,29 +456,41 @@ class KexpProvider(MusicProvider):
 
         :param show_id: The show's id at the playlist service.
         """
-        if (show := self._shows.get(show_id)) is not None:
-            self._shows.move_to_end(show_id)
-            return show
-        data = await self._fetch_json(SHOW_URL.format(show_id=show_id), {"format": "json"})
-        if data is None or (show := parse_show(data)) is None:
+        try:
+            return parse_show(await self._get_show_answer(show_id))
+        except SERVICE_ERRORS as err:
+            self.logger.debug("Could not get KEXP's show %s: %s", show_id, err)
             return None
-        self._shows[show_id] = show
-        while len(self._shows) > SHOW_CACHE_SIZE:
-            self._shows.popitem(last=False)
-        return show
+
+    @use_cache(SHOW_CACHE_TTL)
+    async def _get_show_answer(self, show_id: int) -> dict[str, Any]:
+        """
+        Get the answer of KEXP's API for a show.
+
+        :param show_id: The show's id at the playlist service.
+        """
+        answer = await self._fetch_json(SHOW_URL.format(show_id=show_id), {"format": "json"})
+        # raising keeps an answer that can't be used out of the cache
+        if parse_show(answer) is None:
+            raise ProviderUnavailableError(f"KEXP sent no usable show {show_id}")
+        return answer
 
     async def _get_podcasts(self) -> list[KexpPodcast]:
         """Get the podcasts KEXP publishes, or the ones listed before when Omny can't say."""
-        now = time.time()
-        cached = self._podcasts_cache
-        if cached is not None and now - cached[0] < PODCASTS_CACHE_TTL:
-            return cached[1]
-        data = await self._fetch_json(OMNY_PROGRAMS_URL, {})
-        if data is None:
-            return cached[1] if cached is not None else []
-        podcasts = parse_programs(data)
-        self._podcasts_cache = (now, podcasts)
-        return podcasts
+        try:
+            return parse_programs(await self._get_programs_answer())
+        except SERVICE_ERRORS as err:
+            self.logger.debug("Could not get KEXP's podcasts: %s", err)
+            return []
+
+    @use_cache(PODCASTS_CACHE_TTL, allow_expired_cache=True)
+    async def _get_programs_answer(self) -> dict[str, Any]:
+        """Get the answer of Omny for the podcasts KEXP publishes."""
+        answer = await self._fetch_json(OMNY_PROGRAMS_URL, {})
+        # raising keeps an empty answer out of the cache, where it would replace a working list
+        if not parse_programs(answer):
+            raise ProviderUnavailableError("Omny lists no podcasts of KEXP")
+        return answer
 
     async def _get_listed_podcast(self, podcast_id: str) -> KexpPodcast:
         """
@@ -541,7 +587,7 @@ class KexpProvider(MusicProvider):
         # the next song is due at a known moment, so the display switches right then
         due_in = math.ceil(following.airdate - at) if following is not None else None
         stream_details.stream_metadata_update_interval = max(
-            1, min(STREAM_METADATA_UPDATE_INTERVAL, due_in or STREAM_METADATA_UPDATE_INTERVAL)
+            1, min(PAST_SHOW_UPDATE_INTERVAL, due_in or PAST_SHOW_UPDATE_INTERVAL)
         )
         metadata = build_stream_metadata(play, show.show, at, at, self._no_artwork_url())
         if metadata is not None:
@@ -552,20 +598,24 @@ class KexpProvider(MusicProvider):
 
     async def _get_past_shows(self) -> list[PastShow]:
         """Get the shows of the last two weeks that ended, the latest first."""
-        now = time.time()
-        cached = self._past_shows_cache
-        if cached is not None and now - cached[0] < SHOWS_CACHE_TTL:
-            return cached[1]
-        since = datetime.fromtimestamp(now, UTC) - timedelta(days=PAST_SHOW_DAYS)
-        data = await self._fetch_json(
+        try:
+            return parse_past_shows(await self._get_shows_answer())
+        except SERVICE_ERRORS as err:
+            self.logger.debug("Could not get KEXP's past shows: %s", err)
+            return []
+
+    @use_cache(SHOWS_CACHE_TTL, allow_expired_cache=True)
+    async def _get_shows_answer(self) -> dict[str, Any]:
+        """Get the answer of KEXP's API for the shows of the last two weeks."""
+        since = datetime.fromtimestamp(time.time(), UTC) - timedelta(days=PAST_SHOW_DAYS)
+        answer = await self._fetch_json(
             SHOWS_URL,
             {"format": "json", "limit": SHOWS_LIMIT, "start_time_after": since.isoformat()},
         )
-        if data is None:
-            return cached[1] if cached is not None else []
-        shows = parse_past_shows(data)
-        self._past_shows_cache = (now, shows)
-        return shows
+        # raising keeps an empty answer out of the cache, where it would replace a working list
+        if not parse_past_shows(answer):
+            raise ProviderUnavailableError("KEXP lists no past shows")
+        return answer
 
     async def _get_program_shows(self, program_item_id: str) -> list[PastShow]:
         """
@@ -615,7 +665,7 @@ class KexpProvider(MusicProvider):
             can_seek=True,
             allow_seek=True,
             stream_metadata_update_callback=self._update_stream_metadata,
-            stream_metadata_update_interval=STREAM_METADATA_UPDATE_INTERVAL,
+            stream_metadata_update_interval=PAST_SHOW_UPDATE_INTERVAL,
             data={PAST_SHOW_KEY: show, ARCHIVE_PARTS_KEY: parts},
         )
 
@@ -627,9 +677,6 @@ class KexpProvider(MusicProvider):
         :raises MediaNotFoundError: The archive holds no recording of all of the show.
         """
         show_id = show.show.show_id
-        if (parts := self._archive_parts.get(show_id)) is not None:
-            self._archive_parts.move_to_end(show_id)
-            return parts
         start, end = int(show.start.timestamp()), int(show.end.timestamp())
         # the file that holds the show's end is found first, then the ones before it, until
         # one holds its start
@@ -641,11 +688,7 @@ class KexpProvider(MusicProvider):
                 break
             files.insert(0, file)
             if file.start <= start:
-                parts = archive_parts(files, start, end)
-                self._archive_parts[show_id] = parts
-                while len(self._archive_parts) > PAST_SHOW_CACHE_SIZE:
-                    self._archive_parts.popitem(last=False)
-                return parts
+                return archive_parts(files, start, end)
             at = file.start - ARCHIVE_LOOKUP_MARGIN
         raise MediaNotFoundError(f"KEXP's archive holds no recording of show {show_id}")
 
@@ -655,11 +698,27 @@ class KexpProvider(MusicProvider):
 
         :param at: The moment (epoch seconds).
         """
+        try:
+            return parse_archive_file(await self._get_archive_answer(at), at)
+        except MediaNotFoundError:
+            return None
+
+    @use_cache(PAST_SHOW_CACHE_TTL)
+    async def _get_archive_answer(self, at: int) -> dict[str, Any]:
+        """
+        Get the answer of KEXP's archive for the file that holds a moment of the stream.
+
+        :param at: The moment (epoch seconds).
+        :raises MediaNotFoundError: The archive names no file for the moment.
+        """
         moment = datetime.fromtimestamp(at, UTC).isoformat()
-        data = await self._fetch_json(
+        answer = await self._fetch_json(
             ARCHIVE_URL, {"timestamp": moment, "bitrate": ARCHIVE_BITRATE}
         )
-        return parse_archive_file(data, at) if data is not None else None
+        # an answer that names no file is not kept, so the moment is asked for again later
+        if parse_archive_file(answer, at) is None:
+            raise MediaNotFoundError(f"KEXP's archive names no file for {moment}")
+        return answer
 
     async def _get_archive_audio(self, url: str, first: int, last: int) -> AsyncGenerator[bytes]:
         """
@@ -694,6 +753,8 @@ class KexpProvider(MusicProvider):
                 if failures > ARCHIVE_RETRIES:
                     raise UnplayableMediaError(f"KEXP's archive broke off: {err}") from err
                 self.logger.debug("KEXP's archive broke off at byte %s, asking again", position)
+                if failures:
+                    await asyncio.sleep(ARCHIVE_RETRY_DELAY * 2 ** (failures - 1))
 
     async def _get_show_plays(self, show_id: int) -> list[KexpPlay] | None:
         """
@@ -701,12 +762,22 @@ class KexpProvider(MusicProvider):
 
         :param show_id: The show's id at the playlist service.
         """
-        if (plays := self._show_plays.get(show_id)) is not None:
-            self._show_plays.move_to_end(show_id)
-            return plays
-        plays = []
+        try:
+            return parse_plays(await self._get_show_plays_answer(show_id))
+        except SERVICE_ERRORS as err:
+            self.logger.debug("Could not get the plays of KEXP's show %s: %s", show_id, err)
+            return None
+
+    @use_cache(PAST_SHOW_CACHE_TTL)
+    async def _get_show_plays_answer(self, show_id: int) -> dict[str, Any]:
+        """
+        Get the plays of a past show from KEXP's API, as one answer.
+
+        :param show_id: The show's id at the playlist service.
+        """
+        results: list[Any] = []
         for page in range(SHOW_PLAYS_PAGES):
-            data = await self._fetch_json(
+            answer = await self._fetch_json(
                 PLAYS_URL,
                 {
                     "format": "json",
@@ -715,50 +786,34 @@ class KexpProvider(MusicProvider):
                     "show_ids": show_id,
                 },
             )
-            if data is None:
-                return None
-            plays.extend(parse_plays(data))
-            if len(data.get("results") or []) < SHOW_PLAYS_LIMIT:
+            page_results = answer.get("results") or []
+            results.extend(page_results)
+            if len(page_results) < SHOW_PLAYS_LIMIT:
                 break
-        plays.sort(key=lambda play: play.airdate, reverse=True)
-        self._show_plays[show_id] = plays
-        while len(self._show_plays) > PAST_SHOW_CACHE_SIZE:
-            self._show_plays.popitem(last=False)
-        return plays
+        return {"results": results}
 
-    async def _fetch_json(self, url: str, params: dict[str, Any]) -> dict[str, Any] | None:
+    async def _fetch_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
         """
-        Get a JSON answer of KEXP's playlist service or of Omny, or None if unavailable.
+        Get a JSON answer of KEXP's API or of Omny, through the throttler of that service.
 
         :param url: The address to ask.
         :param params: The query parameters of the request.
+        :raises MediaNotFoundError: The service has nothing at the address.
+        :raises RetriesExhausted: The service asked to wait, or kept failing.
+        :raises ResourceTemporarilyUnavailable: The service failed or did not answer.
+        :raises ProviderUnavailableError: The service gave an answer that can't be used.
         """
-        # a service that asked to wait is left alone, the other one is still asked
-        host = urlsplit(url).netloc
-        if time.time() < self._paused_until.get(host, 0.0):
-            return None
-        try:
-            async with (
-                self._throttler,
-                self.mass.http_session.get(url, params=params, timeout=API_TIMEOUT) as response,
-            ):
-                if response.status == 429:
-                    self._paused_until[host] = time.time() + _retry_after(response)
-                    self.logger.debug("%s asked to wait, pausing requests to it", host)
-                    return None
-                if response.status != 200:
-                    self.logger.debug("%s returned status %s for %s", host, response.status, url)
-                    return None
-                data: dict[str, Any] = await response.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
-            self.logger.debug("Request failed for %s: %s", url, err)
-            return None
-        return data
+        service = self._omny if url == OMNY_PROGRAMS_URL else self._kexp
+        return await service.get_json(url, params)
 
 
-def _retry_after(response: aiohttp.ClientResponse) -> float:
-    """Return how long (seconds) a rate-limited answer asks to wait."""
-    try:
-        return max(1.0, float(response.headers.get("Retry-After", "")))
-    except ValueError:
-        return RATE_LIMITED_BACKOFF
+def _unlisted_since(data: dict[str, Any], title: str, now: float) -> float:
+    """
+    Return since when the playlist doesn't list a title the stream names.
+
+    :param data: The data of the playing stream.
+    :param title: The title the stream names.
+    :param now: The current time (epoch seconds), for a title not found unlisted before.
+    """
+    unlisted = data.get(UNLISTED_TITLE_KEY)
+    return float(unlisted[1]) if unlisted and unlisted[0] == title else now

@@ -35,8 +35,7 @@ A play's airdate is when it went on air in the studio. The listener hears it aft
 stream's own delay and the buffers of the server and the player, about 5 seconds by ear on a
 Sonos speaker (`STREAM_DELAY`). The provider asks for the latest five plays and shows the latest
 one that is at least that old. A play the DJ already logged but the listener doesn't hear yet
-sets the next update for the moment it is due. Plays that are logged after the song starts catch
-up within `STREAM_DELAY` seconds.
+sets the next update for the moment it is due.
 
 The stream also names each song in its ICY titles, once the DJ logs it and without art or
 album, and names the host and the program ("Troy Nelson - Variety Mix") during an air break.
@@ -45,7 +44,9 @@ never shown as they are: one waits until playback reaches it and then asks the p
 update. A play the title names is heard for sure by then, so when the playlist's clock is
 behind, the provider shows that play from then on. A title that names no listed song, after
 the song the stream named before, is the DJ talking when the DJ logged an air break since. A
-title never takes the display back to an older play.
+title never takes the display back to an older play. A title the latest plays don't list asks
+for them again, every 10 seconds for half a minute, since the DJ may log a song a little after
+the stream names it; after that it is left to the regular update.
 
 The stream may start with a message of its own, up to 30 seconds, before the live audio. It
 joins the live audio where it is then, so the delay stays the same.
@@ -83,20 +84,38 @@ for again from the byte it stopped at. The archive's address stays on the server
 
 While a show plays, the provider shows the song played at that point of the show, from the show's
 plays (`/v2/plays/?show_ids=`), which one request holds, and a second one at most. It sets the
-next update for the moment the next song started, so the display switches right then. The
-progress stays the listener's in the show, which they can seek in, rather than in the song.
+next update for the moment the next song started, so the display switches right then, and
+otherwise updates every 5 seconds, so a seek shows its song soon; those updates ask KEXP nothing.
+The progress stays the listener's in the show, which they can seek in, rather than in the song.
 
 ## Requests
 
-Every playing stream asks for updates every 5 seconds. Answers are kept for five seconds, so
-players on the station share one request, and a show is asked for only once, when its first
-play comes up. The list of podcasts is kept for a day, and a podcast's feed for six hours. The
-list of past shows is kept for ten minutes. A past show asks the archive for its files once, at
-most three, and the playlist service for its plays once, and both are kept for the four shows
-played last. All requests to the playlist service, the archive's lookup and Omny go through
-one throttler, and a rate-limited answer pauses requests to that service for as long as it asks, or
-a minute. When the playlist service does not answer, what is on display stays; when Omny does
-not, the podcasts listed before stay, and so do the past shows.
+The station asks KEXP's playlist service for the latest plays when the stream names a new title,
+which it does when the DJ logs a song or the DJ talks, and otherwise once a minute, which catches
+what changes without a new title, such as the DJ's notes on a song. The plays asked for last are
+taken as they are for 50 seconds, and every player on the station shares them; only a title they
+don't list asks for them sooner, and never within 5 seconds of the last request. A show is asked
+for once and kept for six hours.
+
+What changes slowly is kept in Music Assistant's cache, so it also outlasts a restart: the list
+of podcasts for a day, a podcast's feed for six hours, and the list of past shows for ten minutes.
+Once those expire, the older list is still shown at once while it is asked for again. A past
+show's plays, and the archive's answers about its files, are kept for two weeks, as long as the
+archive keeps the show, since neither changes once the show ended. An archive answer that names
+no file is not kept.
+
+KEXP's API and Omny each have a throttler of their own, at one request a second. A request that
+fails or times out is tried once more, about 5 seconds later. A service that asks to wait
+gets no request from any player until the wait is over: a wait of up to a minute is sat out
+once before the request is tried again, and a longer one fails the request. A call that comes
+up during such a wait fails at once rather than waiting, and what is on display, or a list
+asked for before, stands in. So when the playlist service does not answer, the plays asked for
+before carry the display on, and when Omny does not, the podcasts listed before stay, and so do
+the past shows.
+
+The audio of a past show is asked for once per stretch of a file. A connection that drops is
+asked for again from the byte it stopped at; one that drops without bringing anything is asked
+for again after 1, 2 and 4 seconds, and playback stops after that.
 
 ## Logo
 

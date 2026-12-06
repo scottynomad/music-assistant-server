@@ -32,21 +32,31 @@ NO_ARTWORK_FILE = Path(__file__).parent / "media" / "no_artwork.jpg"
 # player, about 5 seconds by ear on a Sonos speaker.
 STREAM_DELAY = 5
 
-# How often (seconds) the player queue asks for now-playing data while the station plays.
-# The DJ logs a song 15 to 45 seconds after it starts, and only then can it be shown, so
-# asking often keeps the title from trailing that by more than a few seconds.
-STREAM_METADATA_UPDATE_INTERVAL = 5
+# How often (seconds) the player queue asks for now-playing data while the station plays,
+# when nothing asks sooner. The stream names each song once the DJ logged it, and the DJ
+# when they talk, and playback reaching such a title asks for an update right then, so this
+# only catches what changes without a new title, such as the DJ's notes on a song.
+STREAM_METADATA_UPDATE_INTERVAL = 60
 
-# Seconds an answer of the playlist service is reused, so players on the same station
-# share one request.
-PLAYS_CACHE_TTL = 5
+# Seconds the latest plays are taken as they are: an update this soon after the last
+# request doesn't ask again, unless the stream names a title they don't list.
+PLAYS_MAX_AGE = 50
+
+# Seconds between two requests for the latest plays, however often they are wanted.
+PLAYS_MIN_INTERVAL = 5
+
+# A title the stream names that the playlist doesn't list yet is asked about every this many
+# seconds, for this long, and then left to the regular update: the DJ may log a song a little
+# after the stream names it, or not log an air break at all.
+UNLISTED_TITLE_INTERVAL = 10
+UNLISTED_TITLE_WINDOW = 30
 
 # A song logged this long ago (seconds) is no longer taken for what plays: the show is
 # shown instead.
 STALE_TRACK_AGE = 16 * 60
 
-# How many shows to keep in memory; a show runs for hours, so only the latest few matter.
-SHOW_CACHE_SIZE = 4
+# Seconds a show's details are kept: its program, hosts and picture are set before it airs.
+SHOW_CACHE_TTL = 6 * 60 * 60
 
 # KEXP publishes its podcasts on Omny: one request lists them all, and each podcast has a feed.
 OMNY_ORG_ID = "bad5d079-8dcb-4630-8770-aa090049131d"
@@ -55,7 +65,8 @@ OMNY_FEED_URL = (
     "https://www.omnycontent.com/d/playlist/{org_id}/{program_id}/{playlist_id}/podcast.rss"
 )
 
-# Seconds the list of podcasts is kept: KEXP starts or ends one a few times a year.
+# Seconds the list of podcasts is taken as it is: KEXP starts or ends one a few times a year.
+# An older list is still shown at once, while it is asked for again.
 PODCASTS_CACHE_TTL = 24 * 60 * 60
 
 # Seconds a podcast's feed is kept: KEXP adds an episode at most daily.
@@ -76,7 +87,8 @@ PAST_SHOW_DAYS = 13
 # One request lists the shows of two weeks, about 130.
 SHOWS_LIMIT = 500
 
-# Seconds the list of shows is kept: a show runs for hours, and is listed once it ended.
+# Seconds the list of shows is taken as it is: a show runs for hours, and is listed once it
+# ended. An older list is still shown at once, while it is asked for again.
 SHOWS_CACHE_TTL = 10 * 60
 
 # The archive files are MP3 at a constant 128 kbit/s, so a moment of a file is found by its
@@ -93,22 +105,35 @@ MAX_ARCHIVE_FILES = 3
 ARCHIVE_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=120)
 ARCHIVE_CHUNK_SIZE = 64 * 1024
 
-# Times the audio of a past show is asked for again where it stopped, when the connection drops.
+# Times the audio of a past show is asked for again where it stopped, when the connection
+# drops without bringing anything, waiting a second before the first and twice as long before
+# each next one.
 ARCHIVE_RETRIES = 3
+ARCHIVE_RETRY_DELAY = 1
 
 # One request holds the plays of a show, about 60 for three hours; a second one is asked for
 # only when the first is full.
 SHOW_PLAYS_LIMIT = 200
 SHOW_PLAYS_PAGES = 2
 
-# How many past shows to keep the plays and archive files of: the few that are playing.
-PAST_SHOW_CACHE_SIZE = 4
+# Seconds the plays of a past show and its archive files are kept: neither changes once the
+# show ended, and the archive keeps a show for two weeks.
+PAST_SHOW_CACHE_TTL = 14 * 24 * 60 * 60
+
+# How often (seconds) the player queue asks for the song a past show plays. The show's plays
+# are fetched once, so this asks KEXP nothing, and keeps the display up with a seek.
+PAST_SHOW_UPDATE_INTERVAL = 5
 
 # The browse folder that lists the programs with past shows.
 PAST_SHOWS_FOLDER = "shows"
 
-# Per-request timeout for the playlist service.
+# Per-request timeout for KEXP's API and Omny.
 API_TIMEOUT = aiohttp.ClientTimeout(total=5)
 
-# Seconds to send no requests after the service asked to wait without saying how long.
-RATE_LIMITED_BACKOFF = 60
+# Requests per period (seconds) to each of KEXP's API and Omny. Neither documents a limit, so
+# this is the rate the keyless services of Music Assistant use.
+API_RATE_LIMIT = 1
+API_RATE_PERIOD = 1.0
+
+# Attempts a request gets when the service fails or does not answer, the first one included.
+API_RETRY_ATTEMPTS = 2

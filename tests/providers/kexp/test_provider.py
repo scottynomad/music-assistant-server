@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any, cast
@@ -12,7 +14,12 @@ import aiohttp
 import podcastparser
 import pytest
 from music_assistant_models.enums import ContentType, MediaType, StreamType
-from music_assistant_models.errors import MediaNotFoundError, UnplayableMediaError
+from music_assistant_models.errors import (
+    MediaNotFoundError,
+    ProviderUnavailableError,
+    RetriesExhausted,
+    UnplayableMediaError,
+)
 from music_assistant_models.media_items import BrowseFolder
 
 from music_assistant.controllers.streams.constants import (
@@ -20,22 +27,26 @@ from music_assistant.controllers.streams.constants import (
     STREAMDETAILS_INBAND_TITLE_KEY,
 )
 from music_assistant.helpers.datetime import from_iso_string
+from music_assistant.helpers.json import json_dumps, json_loads
 from music_assistant.providers.kexp import SUPPORTED_FEATURES
 from music_assistant.providers.kexp.constants import (
     ARCHIVE_URL,
     NO_ARTWORK_PATH,
     OMNY_PROGRAMS_URL,
+    PAST_SHOW_UPDATE_INTERVAL,
     PLAYS_URL,
     SHOWS_URL,
     STREAM_DELAY,
     STREAM_METADATA_UPDATE_INTERVAL,
     STREAM_URL,
+    UNLISTED_TITLE_INTERVAL,
 )
 from music_assistant.providers.kexp.provider import (
     ARCHIVE_PARTS_KEY,
     LAST_SONG_KEY,
     KexpProvider,
 )
+from tests.common import use_real_create_task
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FEED = "music_assistant.providers.kexp.provider.get_cached_podcast"
@@ -43,6 +54,8 @@ FEED = "music_assistant.providers.kexp.provider.get_cached_podcast"
 LIVE_ON_KEXP = "18f3a48e-1c64-43e8-96e9-aa40002038ee"
 HERMANOS = f"{LIVE_ON_KEXP} 639ac2ed-060f-4454-a736-b504013f3bce"
 TIME = "music_assistant.providers.kexp.provider.time.time"
+SLEEP = "music_assistant.helpers.throttle_retry.asyncio.sleep"
+MONOTONIC = "music_assistant.helpers.throttle_retry.time.monotonic"
 
 # when the listener hears "Johnny Is Dead", and "Put It in the Air" is logged but not heard yet
 Q_TIP_HEARD = from_iso_string("2026-12-05T15:40:50-08:00").timestamp() + STREAM_DELAY + 60
@@ -59,6 +72,51 @@ ARCHIVE_FILES = (
 AFTERNOON_SHOW = "show-68504"
 MIDDAY_SHOW = "show-68503"
 AFTERNOON_START = from_iso_string("2026-12-05T15:00:42-08:00").timestamp()
+
+
+class FakeCache:
+    """
+    Stands in for the cache controller: keeps entries as JSON, until they expire.
+
+    Its clock is time.time, so a test that patches the time moves the cache's clock too.
+    """
+
+    def __init__(self) -> None:
+        """Initialize an empty cache."""
+        self.entries: dict[tuple[str | None, str], tuple[str, float]] = {}
+
+    async def get_with_freshness(
+        self,
+        key: str,
+        provider: str | None = None,
+        include_expired: bool = False,
+        **_kwargs: Any,
+    ) -> tuple[Any, bool, bool]:
+        """Return the stored value of the key, whether it is fresh, and whether it was found."""
+        if (provider, key) not in self.entries:
+            return None, False, False
+        raw, expires = self.entries[(provider, key)]
+        fresh = time.time() < expires
+        if not fresh and not include_expired:
+            return None, False, False
+        return json_loads(raw), fresh, True
+
+    async def set(
+        self, key: str, data: Any, expiration: int, provider: str | None = None, **_kwargs: Any
+    ) -> None:
+        """Store the value as JSON, for the given number of seconds."""
+        self.entries[(provider, key)] = (json_dumps(data), time.time() + expiration)
+
+
+async def _settle() -> None:
+    """Let the tasks the cache runs in the background, such as its stores, finish."""
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+def _requests(service: AsyncMock, url: str) -> int:
+    """Return how often an address was asked."""
+    return len([call for call in service.await_args_list if call.args[0] == url])
 
 
 def _feed() -> dict[str, Any]:
@@ -159,8 +217,14 @@ async def provider() -> KexpProvider:
         return default
 
     config.get_value.side_effect = _get_value
-    provider = KexpProvider(MagicMock(), manifest, config, SUPPORTED_FEATURES)
+    mass = MagicMock()
+    mass.cache = FakeCache()
+    use_real_create_task(mass)
+    provider = KexpProvider(mass, manifest, config, SUPPORTED_FEATURES)
     await provider.handle_async_init()
+    # the tests ask in quick succession, which the services' own rate would slow down
+    provider._kexp.throttler.set_rate_limit(1000)
+    provider._omny.throttler.set_rate_limit(1000)
     return provider
 
 
@@ -225,23 +289,23 @@ async def test_search_finds_a_podcast_by_name(provider: KexpProvider) -> None:
 
 
 async def test_podcasts_are_listed_once_a_day(provider: KexpProvider) -> None:
-    """Omny is asked for the podcasts once, and its list is kept when it can't answer."""
+    """Omny is asked for the podcasts once a day, and its list is kept when it can't answer."""
     service = _service()
     provider._fetch_json = service  # type: ignore[method-assign]
     with patch(TIME, return_value=1000.0):
         await provider.browse("kexp://podcasts")
+        await _settle()
         await provider.search("kexp", [MediaType.PODCAST])
-    assert _omny_requests(service) == 1
-    service.side_effect = None
-    service.return_value = None
+    assert _requests(service, OMNY_PROGRAMS_URL) == 1
+
+    # a day later the list is shown at once, and asked for again behind it
+    service.side_effect = ProviderUnavailableError("Omny is down")
     with patch(TIME, return_value=1000.0 + 25 * 3600):
         assert len(await provider.browse("kexp://podcasts")) == 3
-    assert _omny_requests(service) == 2
-
-
-def _omny_requests(service: AsyncMock) -> int:
-    """Return how often Omny was asked for the podcasts."""
-    return len([call for call in service.await_args_list if call.args[0] == OMNY_PROGRAMS_URL])
+        await _settle()
+    assert _requests(service, OMNY_PROGRAMS_URL) == 2
+    with patch(TIME, return_value=1000.0 + 26 * 3600):
+        assert len(await provider.browse("kexp://podcasts")) == 3
 
 
 async def test_a_podcast_and_its_episodes_come_from_its_feed(provider: KexpProvider) -> None:
@@ -367,7 +431,9 @@ async def test_a_failed_request_keeps_the_display(provider: KexpProvider) -> Non
         details = await provider.get_stream_details("kexp", MediaType.RADIO)
     shown = details.stream_metadata
 
-    provider._fetch_json = AsyncMock(return_value=None)  # type: ignore[method-assign]
+    provider._fetch_json = AsyncMock(  # type: ignore[method-assign]
+        side_effect=ProviderUnavailableError("KEXP is down")
+    )
     with patch(TIME, return_value=Q_TIP_HEARD + 60):
         await provider._update_stream_metadata(details, 0)
     assert details.stream_metadata is shown
@@ -426,17 +492,72 @@ async def test_an_empty_playlist_shows_the_station(provider: KexpProvider) -> No
 
 async def test_players_share_requests(provider: KexpProvider) -> None:
     """Streams started together share one answer, and a show is asked for once."""
-    provider._fetch_json = _service()  # type: ignore[method-assign]
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
     with patch(TIME, return_value=Q_TIP_HEARD):
-        await provider.get_stream_details("kexp", MediaType.RADIO)
-        await provider.get_stream_details("kexp", MediaType.RADIO)
-    assert provider._fetch_json.await_count == 2
-    urls = [call.args[0] for call in provider._fetch_json.await_args_list]
+        await asyncio.gather(
+            provider.get_stream_details("kexp", MediaType.RADIO),
+            provider.get_stream_details("kexp", MediaType.RADIO),
+        )
+        await _settle()
+    urls = [call.args[0] for call in service.await_args_list]
     assert urls == [PLAYS_URL, "https://api.kexp.org/v2/shows/68504/"]
 
     with patch(TIME, return_value=Q_TIP_HEARD + 60):
         await provider.get_stream_details("kexp", MediaType.RADIO)
-    assert provider._fetch_json.await_count == 3
+    assert [call.args[0] for call in service.await_args_list[2:]] == [PLAYS_URL]
+
+
+async def test_the_playlist_is_asked_for_about_once_a_minute(provider: KexpProvider) -> None:
+    """Without a new title in the stream, the playlist asked for last is used for a while."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    with patch(TIME, return_value=TALIB_ON_AIR + STREAM_DELAY - 2):
+        details = await provider.get_stream_details("kexp", MediaType.RADIO)
+    for later in (2, 30, 49):
+        with patch(TIME, return_value=TALIB_ON_AIR + STREAM_DELAY - 2 + later):
+            await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 1
+    with patch(TIME, return_value=TALIB_ON_AIR + STREAM_DELAY - 2 + 50):
+        await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 2
+
+
+async def test_a_new_title_asks_for_the_playlist(provider: KexpProvider) -> None:
+    """A title the playlist doesn't list brings it in, a few times, and no more than that."""
+    plays = _fixture("plays")
+    service = _service(plays={"results": plays["results"][1:]})
+    provider._fetch_json = service  # type: ignore[method-assign]
+    with patch(TIME, return_value=Q_TIP_HEARD):
+        details = await provider.get_stream_details("kexp", MediaType.RADIO)
+    assert details.stream_metadata is not None
+    assert details.stream_metadata.title == "Johnny Is Dead"
+
+    # the stream names a song the playlist doesn't list yet
+    details.data[STREAMDETAILS_INBAND_TITLE_KEY] = "Someone - A Song Not Logged Yet"
+    with patch(TIME, return_value=Q_TIP_HEARD + 10):
+        await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 2
+    assert details.stream_metadata_update_interval == UNLISTED_TITLE_INTERVAL
+    # requests stay 5 seconds apart, however soon they are wanted
+    with patch(TIME, return_value=Q_TIP_HEARD + 12):
+        await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 2
+    # asked about every 10 seconds for half a minute, then left to the regular update
+    for later in (20, 30, 40):
+        with patch(TIME, return_value=Q_TIP_HEARD + later):
+            await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 4
+    assert details.stream_metadata_update_interval == STREAM_METADATA_UPDATE_INTERVAL
+
+    # once the DJ logged it, the next title is found in the playlist the stream brings in
+    service.side_effect = _service().side_effect
+    details.data[STREAMDETAILS_INBAND_TITLE_KEY] = "Talib Kweli feat. DJ Quik - Put It in the Air"
+    with patch(TIME, return_value=Q_TIP_HEARD + 50):
+        await provider._update_stream_metadata(details, 0)
+    assert _requests(service, PLAYS_URL) == 5
+    assert details.stream_metadata is not None
+    assert details.stream_metadata.title == "Put It in the Air"
 
 
 async def test_a_named_song_moves_the_display_on(provider: KexpProvider) -> None:
@@ -483,6 +604,7 @@ async def test_an_unlisted_title_leaves_the_clock_in_charge(provider: KexpProvid
     with patch(TIME, return_value=Q_TIP_HEARD + 10):
         await provider._update_stream_metadata(details, 0)
     assert details.stream_metadata is shown
+    assert details.stream_metadata_update_interval == UNLISTED_TITLE_INTERVAL
 
 
 async def test_a_title_after_the_last_song_shows_the_show(provider: KexpProvider) -> None:
@@ -521,54 +643,76 @@ def _session_answer(provider: KexpProvider, status: int, **kwargs: Any) -> Magic
 
 
 async def test_fetch_json_reads_the_service(provider: KexpProvider) -> None:
-    """An answer comes from the service, and a failed request gives None."""
+    """An answer comes from the service, and a failure raises once a retry failed too."""
     session = _session_answer(provider, 200)
     params = {"format": "json", "limit": 5}
     assert await provider._fetch_json(PLAYS_URL, params) == _fixture("plays")
     assert session.get.call_args.args[0] == PLAYS_URL
     assert session.get.call_args.kwargs["params"] == params
+    response = session.get.return_value.__aenter__.return_value
 
-    session.get.return_value.__aenter__.return_value.status = 503
-    assert await provider._fetch_json(PLAYS_URL, params) is None
+    response.status = 503
+    with patch(SLEEP) as sleep, pytest.raises(RetriesExhausted):
+        await provider._fetch_json(PLAYS_URL, params)
+    assert session.get.call_count == 3
+    sleep.assert_awaited_once()
+
+    response.status = 404
+    with pytest.raises(MediaNotFoundError):
+        await provider._fetch_json(PLAYS_URL, params)
+    assert session.get.call_count == 4
+
+    response.status = 200
+    response.json.return_value = ["not", "an", "answer"]
+    with pytest.raises(ProviderUnavailableError):
+        await provider._fetch_json(PLAYS_URL, params)
+
     session.get.return_value.__aenter__.side_effect = TimeoutError
-    assert await provider._fetch_json(PLAYS_URL, params) is None
+    with patch(SLEEP), pytest.raises(RetriesExhausted):
+        await provider._fetch_json(PLAYS_URL, params)
 
 
 async def test_a_rate_limited_answer_pauses_requests(provider: KexpProvider) -> None:
     """After the service asks to wait, no request goes out until the wait is over."""
     session = _session_answer(provider, 429, headers={"Retry-After": "120"})
-    with patch(TIME, return_value=1000.0):
-        assert await provider._fetch_json(PLAYS_URL, {}) is None
-    assert session.get.call_count == 1
-
-    with patch(TIME, return_value=1119.0):
-        assert await provider._fetch_json(PLAYS_URL, {}) is None
+    with pytest.raises(RetriesExhausted):
+        await provider._fetch_json(PLAYS_URL, {})
     assert session.get.call_count == 1
 
     session.get.return_value.__aenter__.return_value.status = 200
-    with patch(TIME, return_value=1120.0):
-        assert await provider._fetch_json(PLAYS_URL, {}) is not None
+    with pytest.raises(RetriesExhausted):
+        await provider._fetch_json(PLAYS_URL, {})
+    assert session.get.call_count == 1
+
+    real_monotonic = time.monotonic
+    with patch(MONOTONIC, side_effect=lambda: real_monotonic() + 121):
+        assert await provider._fetch_json(PLAYS_URL, {}) == _fixture("plays")
     assert session.get.call_count == 2
 
 
-async def test_a_rate_limit_without_a_wait_pauses_a_minute(provider: KexpProvider) -> None:
-    """A rate-limited answer that says no wait pauses requests for a minute."""
+async def test_a_rate_limit_without_a_wait_is_tried_once_more(provider: KexpProvider) -> None:
+    """A rate-limited answer that names no wait is asked again after a while, then pauses."""
     session = _session_answer(provider, 429, headers={})
-    with patch(TIME, return_value=1000.0):
+    with patch(SLEEP) as sleep, pytest.raises(RetriesExhausted):
         await provider._fetch_json(PLAYS_URL, {})
-    with patch(TIME, return_value=1059.0):
+    assert session.get.call_count == 2
+    assert sleep.await_args is not None
+    assert sleep.await_args.args[0] >= 5
+
+    with pytest.raises(RetriesExhausted):
         await provider._fetch_json(PLAYS_URL, {})
-    assert session.get.call_count == 1
+    assert session.get.call_count == 2
 
 
 async def test_a_rate_limit_pauses_only_that_service(provider: KexpProvider) -> None:
     """Omny asking to wait leaves the playlist service to be asked, and the other way round."""
     session = _session_answer(provider, 429, headers={"Retry-After": "120"})
-    with patch(TIME, return_value=1000.0):
-        assert await provider._fetch_json(OMNY_PROGRAMS_URL, {}) is None
-        session.get.return_value.__aenter__.return_value.status = 200
-        assert await provider._fetch_json(PLAYS_URL, {}) is not None
-        assert await provider._fetch_json(OMNY_PROGRAMS_URL, {}) is None
+    with pytest.raises(RetriesExhausted):
+        await provider._fetch_json(OMNY_PROGRAMS_URL, {})
+    session.get.return_value.__aenter__.return_value.status = 200
+    assert await provider._fetch_json(PLAYS_URL, {}) == _fixture("plays")
+    with pytest.raises(RetriesExhausted):
+        await provider._fetch_json(OMNY_PROGRAMS_URL, {})
     assert session.get.call_count == 2
 
 
@@ -601,6 +745,7 @@ async def test_past_shows_are_listed_from_one_request(provider: KexpProvider) ->
     provider._fetch_json = service  # type: ignore[method-assign]
     with patch(TIME, return_value=AFTERNOON_START + 4 * 3600):
         await provider.browse("kexp://shows")
+        await _settle()
         await provider.get_podcast("program-18")
         await provider.get_podcast_episode(MIDDAY_SHOW)
     shows_requests = [call for call in service.await_args_list if call.args[0] == SHOWS_URL]
@@ -675,6 +820,7 @@ async def test_a_show_that_runs_into_the_next_file_plays_from_both(
         "2026-12-05T22:49:37+00:00",
     ]
     # a second play of the show asks the archive no more
+    await _settle()
     await provider.get_stream_details(MIDDAY_SHOW, MediaType.PODCAST_EPISODE)
     assert len(_archive_lookups(service)) == 2
 
@@ -767,10 +913,11 @@ async def test_a_past_show_switches_songs_when_they_are_due(provider: KexpProvid
     delivery = from_iso_string("2026-12-05T15:11:59-08:00").timestamp()
     await provider._update_stream_metadata(details, int(delivery - AFTERNOON_START) - 2)
     assert details.stream_metadata_update_interval == 2
+    await _settle()
     await provider._update_stream_metadata(details, int(delivery - AFTERNOON_START))
     assert details.stream_metadata is not None
     assert details.stream_metadata.title == "Measuring Cup"
-    assert details.stream_metadata_update_interval == STREAM_METADATA_UPDATE_INTERVAL
+    assert details.stream_metadata_update_interval == PAST_SHOW_UPDATE_INTERVAL
     assert len([call for call in service.await_args_list if call.args[0] == PLAYS_URL]) == 1
 
 
