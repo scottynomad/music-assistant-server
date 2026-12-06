@@ -197,7 +197,7 @@ def test_short_track_crossed_in_a_flow_stream_is_counted() -> None:
             current_item=item,
             elapsed_time=elapsed,
             last_playing_elapsed_time=elapsed,
-            stream_title=None,
+            shown_stream_metadata=None,
             codec_type=None,
             output_player_ids=None,
         )

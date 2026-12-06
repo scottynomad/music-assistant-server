@@ -135,7 +135,7 @@ def _report_played(
             current_item=item,
             elapsed_time=elapsed,
             last_playing_elapsed_time=elapsed,
-            stream_title=None,
+            shown_stream_metadata=None,
             codec_type=None,
             output_player_ids=None,
         )

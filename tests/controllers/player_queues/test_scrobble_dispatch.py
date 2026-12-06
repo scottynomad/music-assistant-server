@@ -212,7 +212,7 @@ def test_the_event_and_the_hook_receive_the_same_report() -> None:
         next_item_id=None,
         elapsed_time=60,
         last_playing_elapsed_time=60,
-        stream_title=None,
+        shown_stream_metadata=None,
         codec_type=None,
         output_player_ids=None,
     )

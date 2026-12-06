@@ -59,6 +59,7 @@ from music_assistant.controllers.player_queues.helpers import (
     get_current_playback_speed,
     origin_for,
     played_from_album,
+    shown_stream_metadata,
 )
 from music_assistant.controllers.streams.inband_titles import apply_heard_inband_title
 from music_assistant.controllers.webserver.helpers.auth_middleware import (
@@ -214,7 +215,7 @@ class PlaybackTrackerMixin(_PlayerQueuesBase):
             current_item=None,
             elapsed_time=0,
             last_playing_elapsed_time=0,
-            stream_title=None,
+            shown_stream_metadata=None,
             codec_type=None,
             output_player_ids=None,
         )
@@ -246,10 +247,8 @@ class PlaybackTrackerMixin(_PlayerQueuesBase):
             current_item=queue.current_item,
             elapsed_time=int(queue.elapsed_time),
             last_playing_elapsed_time=last_playing_elapsed_time,
-            stream_title=(
-                queue.current_item.streamdetails.stream_title
-                if queue.current_item and queue.current_item.streamdetails
-                else None
+            shown_stream_metadata=shown_stream_metadata(
+                queue.current_item.streamdetails if queue.current_item else None
             ),
             codec_type=(
                 queue.current_item.streamdetails.audio_format.codec_type

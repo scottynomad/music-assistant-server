@@ -199,6 +199,9 @@ with reality. From what the player reports it determines whether the queue is ac
 derives the current index and item, and recomputes elapsed time (bridging media-time against
 stream-time). It diffs the incoming state against the previous-state snapshot to detect transitions
 — a track played to completion on idle, the end of the queue — and emits queue and time events.
+A queue update goes out when something clients show changes. That includes the now-playing data
+a stream sends, such as its song, artwork and notes, so notes a radio DJ adds partway through a
+song show at once. A change of position alone only sends a time event.
 
 **Flow mode** is the special case here: instead of one stream per track, the whole queue is a
 single continuous stream of concatenated items, so the player's cumulative stream index and

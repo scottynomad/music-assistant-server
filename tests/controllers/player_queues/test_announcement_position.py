@@ -195,7 +195,7 @@ def _prev_state(queue: PlayerQueue) -> CompareState:
         current_item=queue.current_item,
         elapsed_time=SAVED_POSITION,
         last_playing_elapsed_time=SAVED_POSITION,
-        stream_title=None,
+        shown_stream_metadata=None,
         codec_type=None,
         output_player_ids=[QUEUE_ID],
     )

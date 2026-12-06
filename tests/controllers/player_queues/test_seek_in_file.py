@@ -56,7 +56,7 @@ def _controller(
         current_item=queue_item,
         elapsed_time=100,
         last_playing_elapsed_time=100,
-        stream_title=None,
+        shown_stream_metadata=None,
         codec_type=None,
         output_player_ids=None,
     )

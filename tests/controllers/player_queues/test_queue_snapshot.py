@@ -156,7 +156,7 @@ def _played_to(queue_item: QueueItem, state: PlaybackState) -> CompareState:
         current_item=queue_item,
         elapsed_time=180,
         last_playing_elapsed_time=180,
-        stream_title=None,
+        shown_stream_metadata=None,
         codec_type=None,
         output_player_ids=None,
     )

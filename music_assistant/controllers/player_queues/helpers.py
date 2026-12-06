@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         PlayableMediaItemType,
     )
     from music_assistant_models.player_queue import PlayerQueue
+    from music_assistant_models.streamdetails import StreamDetails
 
     from music_assistant import MusicAssistant
     from music_assistant.controllers.player_queues.state import PlayerQueueData
@@ -61,7 +62,9 @@ class CompareState(TypedDict):
     # last_playing_elapsed_time: elapsed time from the last PLAYING state update
     # used to determine if a track was fully played when transitioning to idle
     last_playing_elapsed_time: int
-    stream_title: str | None
+    # all of the stream's now-playing data but its elapsed time, so notes or artwork that
+    # arrive partway through a song reach clients too, not only a new title
+    shown_stream_metadata: tuple[str | float | None, ...] | None
     codec_type: ContentType | None
     output_player_ids: list[str] | None
 
@@ -417,6 +420,29 @@ def get_current_playback_speed(queue: PlayerQueue) -> float:
     if queue.current_item is None:
         return 1.0
     return float(queue.current_item.extra_attributes.get("playback_speed") or 1.0)
+
+
+def shown_stream_metadata(
+    streamdetails: StreamDetails | None,
+) -> tuple[str | float | None, ...] | None:
+    """
+    Return the now-playing data a stream sends, apart from its elapsed time.
+
+    Two results are equal when a listener would see the same song, artwork and notes.
+
+    :param streamdetails: The stream details of the queue's current item.
+    """
+    if streamdetails is None or (metadata := streamdetails.stream_metadata) is None:
+        return None
+    return (
+        metadata.title,
+        metadata.artist,
+        metadata.album,
+        metadata.image_url,
+        metadata.duration,
+        metadata.description,
+        metadata.uri,
+    )
 
 
 def get_sleep_timer_stop_position(
