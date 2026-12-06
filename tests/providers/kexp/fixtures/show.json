@@ -1,0 +1,23 @@
+{
+  "id": 68504,
+  "uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+  "program": 18,
+  "program_uri": "https://api.kexp.org/v2/programs/18/?format=json",
+  "hosts": [
+    43
+  ],
+  "host_uris": [
+    "https://api.kexp.org/v2/hosts/43/?format=json"
+  ],
+  "program_name": "Variety Mix",
+  "program_tags": "Rock,Eclectic,Variety Mix",
+  "host_names": [
+    "Troy Nelson"
+  ],
+  "tagline": "",
+  "image_uri": "https://www.kexp.org/media/filer_public/98/4b/984b9a7f-44b5-41ab-a718-7b08f1000866/troynelson_800x800.jpg",
+  "program_image_uri": "https://www.kexp.org/media/filer_public/a6/1d/a61d8d3e-6bab-49df-a2d4-5a55c97fd5f4/variety-800x800.jpg",
+  "start_time": "2026-12-05T15:00:42-08:00",
+  "location": 1,
+  "location_name": "Default"
+}

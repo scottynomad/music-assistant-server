@@ -1,0 +1,48 @@
+"""Constants for the KEXP provider."""
+
+import aiohttp
+
+# KEXP's public playlist service, the one behind the playlist on kexp.org.
+PLAYS_URL = "https://api.kexp.org/v2/plays/"
+SHOW_URL = "https://api.kexp.org/v2/shows/{show_id}/"
+
+# How many of the latest plays to ask for: the one the listener hears, plus the ones the
+# DJ logged since, which the listener only hears after the stream's delay.
+PLAYS_LIMIT = 5
+
+# KEXP's Icecast stream, AAC at 160 kbit/s, 44.1 kHz stereo. Its ICY titles name each song
+# once the DJ logs it, 10 to 45 seconds after it started, and carry no art or album; during
+# an air break they name the host and the program.
+STREAM_URL = "https://kexp.streamguys1.com/kexp160.aac"
+
+STATION_ID = "kexp"
+STATION_NAME = "KEXP 90.3 FM"
+STATION_DESCRIPTION = "Where the Music Matters"
+STATION_IMAGE_URL = "https://www.kexp.org/static/assets/img/KEXP_ios_safari_152px.png"
+
+# Seconds the audio trails the playlist: a play's airdate is when it went on air, while
+# listeners hear it after the stream's own delay and the buffers of the server and the
+# player, about 5 seconds by ear on a Sonos speaker.
+STREAM_DELAY = 5
+
+# How often (seconds) the player queue asks for now-playing data while the station plays.
+# The DJ logs a song 15 to 45 seconds after it starts, and only then can it be shown, so
+# asking often keeps the title from trailing that by more than a few seconds.
+STREAM_METADATA_UPDATE_INTERVAL = 5
+
+# Seconds an answer of the playlist service is reused, so players on the same station
+# share one request.
+PLAYS_CACHE_TTL = 5
+
+# A song logged this long ago (seconds) is no longer taken for what plays: the show is
+# shown instead.
+STALE_TRACK_AGE = 20 * 60
+
+# How many shows to keep in memory; a show runs for hours, so only the latest few matter.
+SHOW_CACHE_SIZE = 4
+
+# Per-request timeout for the playlist service.
+API_TIMEOUT = aiohttp.ClientTimeout(total=5)
+
+# Seconds to send no requests after the service asked to wait without saying how long.
+RATE_LIMITED_BACKOFF = 60

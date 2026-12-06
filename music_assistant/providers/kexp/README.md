@@ -1,0 +1,57 @@
+# KEXP
+
+Plays [KEXP 90.3 FM](https://www.kexp.org), the listener-powered station from Seattle, as a radio
+station. The stream is KEXP's AAC stream at 160 kbit/s (44.1 kHz stereo). Its ICY titles name
+each song, but carry no art, album or show, so what plays comes from the station's public
+playlist service (`https://api.kexp.org/v2/`), the one behind the playlist on kexp.org.
+
+## What a listener sees
+
+The DJs log every song as it goes on air. For each song the provider shows the title, artist and
+album, the album art the playlist links to, and a description: the show and its hosts, whether
+the song is a live performance, a listener request or by a local artist, and the notes the DJ
+wrote about it. A player without an album line shows the first line of the description, the
+show, in its place.
+
+Between songs the DJ talks. The playlist logs those air breaks without a song, and the provider
+shows the show instead: the program as title, the hosts as artist, and the host's picture. A
+song logged more than 20 minutes ago is no longer taken for what plays, and the show is shown
+then too. Without any of it the player shows the station.
+
+## Timing
+
+A play's airdate is when it went on air in the studio. The listener hears it after the
+stream's own delay and the buffers of the server and the player, about 5 seconds by ear on a
+Sonos speaker (`STREAM_DELAY`). The provider asks for the latest five plays and shows the latest
+one that is at least that old. A play the DJ already logged but the listener doesn't hear yet
+sets the next update for the moment it is due.
+
+The DJ logs a song 15 to 45 seconds after it starts, and the playlist only lists it then, so
+the title trails the music by about that much. Asking every 5 seconds keeps it from trailing by
+more.
+
+The stream also names each song in its ICY titles, once the DJ logs it and without art or
+album, and names the host and the program ("Troy Nelson - Variety Mix") during an air break.
+The provider opts into the in-band title handoff of the streams controller, so those titles are
+never shown as they are: one waits until playback reaches it and then asks the provider for an
+update. A play the title names is heard for sure by then, so when the playlist's clock is
+behind, the provider shows that play from then on. A title that names no listed song, after
+the song the stream named before, is the DJ talking when the DJ logged an air break since. A
+title never takes the display back to an older play.
+
+The stream may start with a message of its own, up to 30 seconds, before the live audio. It
+joins the live audio where it is then, so the delay stays the same.
+
+## Requests
+
+Every playing stream asks for updates every 5 seconds. Answers are kept for five seconds, so
+players on the station share one request, and a show is asked for only once, when its first
+play comes up. All requests go through one throttler, and a rate-limited answer pauses
+requests for as long as the service asks, or a minute. When the service does not answer, what
+is on display stays.
+
+## Logo
+
+The provider icons (`icon.svg`, `icon_monochrome.svg`) redraw the four bars of the KEXP logo.
+The station image is loaded from kexp.org and is not part of this repository. The logo and the
+name belong to KEXP; Music Assistant is not connected with the station.

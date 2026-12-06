@@ -1,0 +1,158 @@
+{
+  "next": "https://api.kexp.org/v2/plays/?format=json&limit=5&offset=5",
+  "previous": null,
+  "results": [
+    {
+      "id": 3741149,
+      "uri": "https://api.kexp.org/v2/plays/3741149/?format=json",
+      "airdate": "2026-12-05T15:43:51-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn710805.ca.archive.org/0/items/mbid-f9d5fc0c-e4c5-3608-b4f6-a11d1430cee5/mbid-f9d5fc0c-e4c5-3608-b4f6-a11d1430cee5-2801139740_thumb500.jpg",
+      "thumbnail_uri": "https://dn710805.ca.archive.org/0/items/mbid-f9d5fc0c-e4c5-3608-b4f6-a11d1430cee5/mbid-f9d5fc0c-e4c5-3608-b4f6-a11d1430cee5-2801139740_thumb250.jpg",
+      "song": "Put It in the Air",
+      "track_id": "96d003a1-286a-460f-9d78-4e6b6f08f2a4",
+      "recording_id": "8986ce32-a17d-494f-9a55-d5fe46d2c94f",
+      "artist": "Talib Kweli feat. DJ Quik",
+      "artist_ids": [
+        "542f4f08-4d8f-48db-a414-d3a33a62929f",
+        "bb3cbea2-5ad4-4917-bc84-8a1975d40315"
+      ],
+      "album": "Quality",
+      "release_id": "8386d96e-4857-411e-9739-273c9f4f3273",
+      "release_group_id": "036299a6-1fcb-3c46-80d7-b41869ba75b8",
+      "labels": [
+        "Rawkus Records"
+      ],
+      "label_ids": [
+        "21a9343c-4a03-4768-8186-569dc03f850c"
+      ],
+      "release_date": "2002-11-18",
+      "rotation_status": null,
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": null,
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741148,
+      "uri": "https://api.kexp.org/v2/plays/3741148/?format=json",
+      "airdate": "2026-12-05T15:40:50-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn710601.ca.archive.org/0/items/mbid-dc28d462-92bd-488a-9f2f-33054d9b6a89/mbid-dc28d462-92bd-488a-9f2f-33054d9b6a89-4578814548_thumb500.jpg",
+      "thumbnail_uri": "https://dn710601.ca.archive.org/0/items/mbid-dc28d462-92bd-488a-9f2f-33054d9b6a89/mbid-dc28d462-92bd-488a-9f2f-33054d9b6a89-4578814548_thumb250.jpg",
+      "song": "Johnny Is Dead",
+      "track_id": "19901933-0acb-3d3f-9837-68d5b0616b11",
+      "recording_id": "5dfdfc53-7303-40af-b2f1-1e63174703d6",
+      "artist": "Q‐Tip",
+      "artist_ids": [
+        "b3c94036-6166-41d2-91a2-dc3a0b5fa188"
+      ],
+      "album": "The Renaissance",
+      "release_id": "dc28d462-92bd-488a-9f2f-33054d9b6a89",
+      "release_group_id": "d2d0a1a8-aafc-3f92-93b9-a327f23590cb",
+      "labels": [
+        "Universal Motown"
+      ],
+      "label_ids": [
+        "c5cf2442-0b01-4359-8f15-9fa2d830ae15"
+      ],
+      "release_date": "2008-11-04",
+      "rotation_status": null,
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "Second studio album, mostly self-produced.\n\nGuests include D'Angelo and Raphael Saadiq.",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741146,
+      "uri": "https://api.kexp.org/v2/plays/3741146/?format=json",
+      "airdate": "2026-12-05T15:37:29-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn711502.ca.archive.org/0/items/mbid-81f46cb5-4457-4df5-b350-de12b0ce1d32/mbid-81f46cb5-4457-4df5-b350-de12b0ce1d32-46792542514_thumb500.jpg",
+      "thumbnail_uri": "https://dn711502.ca.archive.org/0/items/mbid-81f46cb5-4457-4df5-b350-de12b0ce1d32/mbid-81f46cb5-4457-4df5-b350-de12b0ce1d32-46792542514_thumb250.jpg",
+      "song": "Lavender Buds",
+      "track_id": "0d22a98c-d3b1-405b-afc2-f9a40ae70ca7",
+      "recording_id": "9925c072-1358-426c-93d0-f3a52caeb180",
+      "artist": "El Michels Affair & Clairo",
+      "artist_ids": [
+        "d786f59b-1836-4ddb-8393-ab753edbe984",
+        "dbf0a5c5-3665-4495-b13b-99438a6a0900"
+      ],
+      "album": "Lavender Buds b/w Nettle Leaves",
+      "release_id": "81f46cb5-4457-4df5-b350-de12b0ce1d32",
+      "release_group_id": "be1bc16d-39fd-43b8-80a5-2ccc41e750eb",
+      "labels": [
+        "Big Crown Records"
+      ],
+      "label_ids": [
+        "d730a8be-1452-4c0d-9262-cf4f25f45120"
+      ],
+      "release_date": "2026-11-23",
+      "rotation_status": "Light",
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "A cover of an MF DOOM track.",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741147,
+      "uri": "https://api.kexp.org/v2/plays/3741147/?format=json",
+      "airdate": "2026-12-05T15:36:19-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "",
+      "thumbnail_uri": "",
+      "comment": "",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "airbreak"
+    },
+    {
+      "id": 3741145,
+      "uri": "https://api.kexp.org/v2/plays/3741145/?format=json",
+      "airdate": "2026-12-05T15:30:07-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn711003.ca.archive.org/0/items/mbid-9562ff1b-840f-4546-a6fa-61b13a584cb3/mbid-9562ff1b-840f-4546-a6fa-61b13a584cb3-46328066430_thumb500.jpg",
+      "thumbnail_uri": "https://ia903208.us.archive.org/26/items/mbid-9562ff1b-840f-4546-a6fa-61b13a584cb3/mbid-9562ff1b-840f-4546-a6fa-61b13a584cb3-46328066430_thumb250.jpg",
+      "song": "Underground",
+      "track_id": "b994b371-ea4c-47f8-9fe3-df716474de1f",
+      "recording_id": "96379e0a-2f6d-4a3f-8f80-6458d68c3c05",
+      "artist": "Mogwai feat. Iggy Pop",
+      "artist_ids": [
+        "f37b3f31-b1f8-4b88-8cb5-b34f709b17d7",
+        "d700b3f5-45af-4d02-95ed-57d301bda93e"
+      ],
+      "album": "Underground",
+      "release_id": "9562ff1b-840f-4546-a6fa-61b13a584cb3",
+      "release_group_id": "ff54025e-9b5d-4a90-a14e-8efc50cbd02a",
+      "labels": [
+        "Rock Action Records"
+      ],
+      "label_ids": [
+        "959be696-eda5-4c9d-af24-2c8103f149f5"
+      ],
+      "release_date": "2026-09-30",
+      "rotation_status": "Light",
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": null,
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    }
+  ]
+}
