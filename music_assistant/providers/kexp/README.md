@@ -6,7 +6,8 @@ each song, but carry no art, album or show, so what plays comes from the station
 playlist service (`https://api.kexp.org/v2/`), the one behind the playlist on kexp.org.
 
 The provider also lists the podcasts KEXP publishes, such as Live on KEXP and The Runcast, under
-a Podcasts folder next to the station.
+a Podcasts folder next to the station, and the shows of the last two weeks under Past shows,
+played from KEXP's archive with the songs they played.
 
 ## What a listener sees
 
@@ -58,15 +59,44 @@ is read when it is opened, through the shared podcast helpers, and its episodes 
 come from that feed. A search for KEXP finds every podcast, since they are all KEXP's; any other
 search finds a podcast when every word of it is in the podcast's name or description.
 
+## Past shows
+
+KEXP keeps the stream of the last two weeks in an archive, the one behind "listen to past shows"
+on kexp.org. The Past shows folder lists the programs that aired in the last 13 days, a day less
+than the archive keeps, so the oldest show listed is still in it. Each program is a podcast, and
+each show an episode, named by the day and the half hour it aired in Seattle and by its hosts. A
+search finds a program by its name, its hosts or its genres. One request to the shows service
+(`/v2/shows/`) lists all the shows of that time; a show ends when the next one starts, so the
+show on air is not listed until it ended.
+
+The archive (`/get_streaming_url/`) names the file that holds a moment of the stream and how far
+into it that moment is. Its files are MP3 at a constant 128 kbit/s, cut per block of the
+schedule, each starting ten minutes before its block and ending as the block ends. For a moment
+two files hold, the archive names the later one. A show that runs past its block ends in the
+next file, so the provider asks for the file that holds the show's end first, and then for the
+file that holds the moment before that one starts, until it has the file that holds the show's
+start. A show plays each file until the next one starts.
+
+The audio streams through the provider (a custom stream), which asks the archive for the bytes of
+each stretch with a range request, from where the listener seeks to. A dropped connection is asked
+for again from the byte it stopped at. The archive's address stays on the server.
+
+While a show plays, the provider shows the song played at that point of the show, from the show's
+plays (`/v2/plays/?show_ids=`), which one request holds, and a second one at most. It sets the
+next update for the moment the next song started, so the display switches right then. The
+progress stays the listener's in the show, which they can seek in, rather than in the song.
+
 ## Requests
 
 Every playing stream asks for updates every 5 seconds. Answers are kept for five seconds, so
 players on the station share one request, and a show is asked for only once, when its first
-play comes up. The list of podcasts is kept for a day, and a podcast's feed for six hours. All
-requests to the playlist service and to Omny go through one throttler, and a rate-limited
-answer pauses requests to that service for as long as it asks, or a minute. When the playlist
-service does not answer, what is on display stays; when Omny does not, the podcasts listed
-before stay.
+play comes up. The list of podcasts is kept for a day, and a podcast's feed for six hours. The
+list of past shows is kept for ten minutes. A past show asks the archive for its files once, at
+most three, and the playlist service for its plays once, and both are kept for the four shows
+played last. All requests to the playlist service, the archive's lookup and Omny go through
+one throttler, and a rate-limited answer pauses requests to that service for as long as it asks, or
+a minute. When the playlist service does not answer, what is on display stays; when Omny does
+not, the podcasts listed before stay, and so do the past shows.
 
 ## Logo
 

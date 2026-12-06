@@ -3,6 +3,9 @@
     "folder": {
       "podcasts": {
         "name": "[%key:common::media::folder::podcasts::name%]"
+      },
+      "past_shows": {
+        "name": "Past shows"
       }
     }
   },

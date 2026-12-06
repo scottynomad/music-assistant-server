@@ -1,0 +1,167 @@
+{
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 68506,
+      "uri": "https://api.kexp.org/v2/shows/68506/?format=json",
+      "program": 1,
+      "program_uri": "https://api.kexp.org/v2/programs/1/?format=json",
+      "hosts": [
+        95
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/95/?format=json"
+      ],
+      "program_name": "Audioasis",
+      "program_tags": "Rock,Eclectic,Pacific Northwest",
+      "host_names": [
+        "DJ Jewel"
+      ],
+      "tagline": "",
+      "image_uri": "https://www.kexp.org/media/filer_public/17/a5/17a546a0-182a-48cc-9541-e1e5e3b20a11/jewel_800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/61/d1/61d1a801-7fd3-46ae-9eb9-4d65a77c1301/audioasis-800x800.jpg",
+      "start_time": "2026-12-05T18:00:12-08:00",
+      "location": 3,
+      "location_name": "Seattle"
+    },
+    {
+      "id": 68504,
+      "uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "program": 18,
+      "program_uri": "https://api.kexp.org/v2/programs/18/?format=json",
+      "hosts": [
+        43
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/43/?format=json"
+      ],
+      "program_name": "Variety Mix",
+      "program_tags": "Rock,Eclectic,Variety Mix",
+      "host_names": [
+        "Troy Nelson"
+      ],
+      "tagline": "",
+      "image_uri": "https://www.kexp.org/media/filer_public/98/4b/984b9a7f-44b5-41ab-a718-7b08f1000866/troynelson_800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/a6/1d/a61d8d3e-6bab-49df-a2d4-5a55c97fd5f4/variety-800x800.jpg",
+      "start_time": "2026-12-05T15:00:42-08:00",
+      "location": 1,
+      "location_name": "Default"
+    },
+    {
+      "id": 68503,
+      "uri": "https://api.kexp.org/v2/shows/68503/?format=json",
+      "program": 18,
+      "program_uri": "https://api.kexp.org/v2/programs/18/?format=json",
+      "hosts": [
+        29
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/29/?format=json"
+      ],
+      "program_name": "Variety Mix",
+      "program_tags": "Rock,Eclectic,Variety Mix",
+      "host_names": [
+        "Larry Rose"
+      ],
+      "tagline": "It's Larry Rose in for Morgan today. Text me at 206.903.5397 or email dj@kexp.org",
+      "image_uri": "https://www.kexp.org/media/filer_public/82/4a/824aa789-7c3e-48d8-8cb0-f602013ffcb8/larryrose_800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/a6/1d/a61d8d3e-6bab-49df-a2d4-5a55c97fd5f4/variety-800x800.jpg",
+      "start_time": "2026-12-05T12:00:00-08:00",
+      "location": 1,
+      "location_name": "Default"
+    },
+    {
+      "id": 68502,
+      "uri": "https://api.kexp.org/v2/shows/68502/?format=json",
+      "program": 7,
+      "program_uri": "https://api.kexp.org/v2/programs/7/?format=json",
+      "hosts": [
+        28
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/28/?format=json"
+      ],
+      "program_name": "Positive Vibrations",
+      "program_tags": "Reggae,World",
+      "host_names": [
+        "Kid Hops"
+      ],
+      "tagline": "",
+      "image_uri": "https://www.kexp.org/media/filer_public/d5/7b/d57b843f-7313-4af3-b52a-8a52db6ce769/kidhops_800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/5c/42/5c428eb9-3a83-41a9-ab79-7b6b56f95970/positivevibrations-800x800.jpg",
+      "start_time": "2026-12-05T09:00:57-08:00",
+      "location": 1,
+      "location_name": "Default"
+    },
+    {
+      "id": 68501,
+      "uri": "https://api.kexp.org/v2/shows/68501/?format=json",
+      "program": 39,
+      "program_uri": "https://api.kexp.org/v2/programs/39/?format=json",
+      "hosts": [
+        106
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/106/?format=json"
+      ],
+      "program_name": "Sounds of Survivance",
+      "program_tags": "Eclectic,Variety,World",
+      "host_names": [
+        "Dirk Whitebreast"
+      ],
+      "tagline": "I appreciate you listening. Send me a message and say hi! 206-903-5397",
+      "image_uri": "https://www.kexp.org/media/filer_public/46/d6/46d6adaf-8527-4e02-ba30-fbd04e4c3a46/dirk-whitebreast-cr-carlos-800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/5b/85/5b8552dd-e082-4e8e-ba11-a8e30da74773/soundsofsurvivance-800x800.jpg",
+      "start_time": "2026-12-05T07:02:31-08:00",
+      "location": 1,
+      "location_name": "Default"
+    },
+    {
+      "id": 68500,
+      "uri": "https://api.kexp.org/v2/shows/68500/?format=json",
+      "program": 26,
+      "program_uri": "https://api.kexp.org/v2/programs/26/?format=json",
+      "hosts": [
+        54
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/54/?format=json"
+      ],
+      "program_name": "90.TEEN",
+      "program_tags": "Rock,Eclectic,Variety Mix",
+      "host_names": [
+        "Youth DJ"
+      ],
+      "tagline": "today's host is DJ Claire",
+      "image_uri": "https://www.kexp.org/media/filer_public/f4/c9/f4c950c6-4cb8-4ed5-a47f-702d5885f9bb/90teen_igsquare_1080x1080.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/43/da/43dad723-bb60-4945-9911-438ec2074a3c/90teen-800x800.jpg",
+      "start_time": "2026-12-05T06:01:33-08:00",
+      "location": 1,
+      "location_name": "Default"
+    },
+    {
+      "id": 68499,
+      "uri": "https://api.kexp.org/v2/shows/68499/?format=json",
+      "program": 18,
+      "program_uri": "https://api.kexp.org/v2/programs/18/?format=json",
+      "hosts": [
+        48
+      ],
+      "host_uris": [
+        "https://api.kexp.org/v2/hosts/48/?format=json"
+      ],
+      "program_name": "Variety Mix",
+      "program_tags": "Rock,Eclectic,Variety Mix",
+      "host_names": [
+        "Greta Rose"
+      ],
+      "tagline": "heyoooo, thanks for being here:)",
+      "image_uri": "https://www.kexp.org/media/filer_public/54/ff/54ff79e1-2a8b-4fd7-8bf2-863fcfadf3a1/gretarose_800x800.jpg",
+      "program_image_uri": "https://www.kexp.org/media/filer_public/a6/1d/a61d8d3e-6bab-49df-a2d4-5a55c97fd5f4/variety-800x800.jpg",
+      "start_time": "2026-12-05T03:02:58-08:00",
+      "location": 1,
+      "location_name": "Default"
+    }
+  ]
+}

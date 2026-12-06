@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import podcastparser
 import pytest
 from music_assistant_models.enums import ContentType, MediaType, StreamType
@@ -20,14 +22,20 @@ from music_assistant.controllers.streams.constants import (
 from music_assistant.helpers.datetime import from_iso_string
 from music_assistant.providers.kexp import SUPPORTED_FEATURES
 from music_assistant.providers.kexp.constants import (
+    ARCHIVE_URL,
     NO_ARTWORK_PATH,
     OMNY_PROGRAMS_URL,
     PLAYS_URL,
+    SHOWS_URL,
     STREAM_DELAY,
     STREAM_METADATA_UPDATE_INTERVAL,
     STREAM_URL,
 )
-from music_assistant.providers.kexp.provider import LAST_SONG_KEY, KexpProvider
+from music_assistant.providers.kexp.provider import (
+    ARCHIVE_PARTS_KEY,
+    LAST_SONG_KEY,
+    KexpProvider,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FEED = "music_assistant.providers.kexp.provider.get_cached_podcast"
@@ -39,6 +47,18 @@ TIME = "music_assistant.providers.kexp.provider.time.time"
 # when the listener hears "Johnny Is Dead", and "Put It in the Air" is logged but not heard yet
 Q_TIP_HEARD = from_iso_string("2026-12-05T15:40:50-08:00").timestamp() + STREAM_DELAY + 60
 TALIB_ON_AIR = from_iso_string("2026-12-05T15:43:51-08:00").timestamp()
+
+# the archive files that recorded the two Variety Mix shows of the afternoon
+MIDDAY_FILE = "https://archive.example/20261205115008-16-1997-variety-mix-weekends.mp3"
+AFTERNOON_FILE = "https://archive.example/20261205145007-16-1998-variety-mix-weekends.mp3"
+ARCHIVE_FILES = (
+    (MIDDAY_FILE, from_iso_string("2026-12-05T11:50:08-08:00").timestamp()),
+    (AFTERNOON_FILE, from_iso_string("2026-12-05T14:50:07-08:00").timestamp()),
+)
+# the afternoon Variety Mix, in one file; the midday one runs into the afternoon's file
+AFTERNOON_SHOW = "show-68504"
+MIDDAY_SHOW = "show-68503"
+AFTERNOON_START = from_iso_string("2026-12-05T15:00:42-08:00").timestamp()
 
 
 def _feed() -> dict[str, Any]:
@@ -59,12 +79,67 @@ def _service(plays: dict[str, Any] | None = None, show: dict[str, Any] | None = 
     plays = _fixture("plays") if plays is None else plays
     show = _fixture("show") if show is None else show
 
-    async def answer(url: str, _params: dict[str, Any]) -> dict[str, Any] | None:
+    async def answer(url: str, params: dict[str, Any]) -> dict[str, Any] | None:
         if url == OMNY_PROGRAMS_URL:
             return _fixture("omny_programs")
+        if url == SHOWS_URL:
+            return _fixture("shows")
+        if url == ARCHIVE_URL:
+            return _archive_answer(params["timestamp"])
+        if url == PLAYS_URL and "show_ids" in params:
+            return _fixture("show_plays")
         return plays if url == PLAYS_URL else show
 
     return AsyncMock(side_effect=answer)
+
+
+def _archive_answer(timestamp: str) -> dict[str, Any]:
+    """Answer as the archive does: the latest file that started by then, and how far into it."""
+    at = from_iso_string(timestamp).timestamp()
+    started = [(url, start) for url, start in ARCHIVE_FILES if start <= at]
+    if not started:
+        return {"sg-url": None, "sg-url-next": None, "sg-offset": None}
+    url, start = started[-1]
+    return {"sg-url": url, "sg-url-next": None, "sg-offset": int(at - start)}
+
+
+def _archive_lookups(service: AsyncMock) -> list[str]:
+    """Return the moments the archive was asked for."""
+    return [
+        call.args[1]["timestamp"] for call in service.await_args_list if call.args[0] == ARCHIVE_URL
+    ]
+
+
+def _archive_audio(provider: KexpProvider, *responses: MagicMock) -> MagicMock:
+    """Make the provider's http session answer requests for audio with the given responses."""
+    requests = []
+    for response in responses:
+        request = MagicMock()
+        request.__aenter__ = AsyncMock(return_value=response)
+        request.__aexit__ = AsyncMock(return_value=None)
+        requests.append(request)
+    session = cast("MagicMock", provider.mass.http_session)
+    session.get.side_effect = requests
+    return session
+
+
+def _audio_response(status: int, *chunks: bytes, error: Exception | None = None) -> MagicMock:
+    """Return an answer of the archive with the given bytes, broken off by error if given."""
+
+    async def iter_chunked(_size: int) -> AsyncGenerator[bytes]:
+        for chunk in chunks:
+            yield chunk
+        if error is not None:
+            raise error
+
+    response = MagicMock(status=status)
+    response.content.iter_chunked = iter_chunked
+    return response
+
+
+def _ranges(session: MagicMock) -> list[str]:
+    """Return the byte ranges the archive was asked for."""
+    return [call.kwargs["headers"]["Range"] for call in session.get.call_args_list]
 
 
 @pytest.fixture
@@ -113,7 +188,7 @@ async def test_browse_lists_the_station_and_the_podcasts(provider: KexpProvider)
     """Browsing lists the station and a folder with the podcasts, by name."""
     provider._fetch_json = _service()  # type: ignore[method-assign]
     root = await provider.browse("kexp://")
-    assert [item.item_id for item in root] == ["kexp", "podcasts"]
+    assert [item.item_id for item in root] == ["kexp", "podcasts", "shows"]
     assert isinstance(root[1], BrowseFolder)
     podcasts = await provider.browse(root[1].path)
     assert [item.name for item in podcasts] == [
@@ -126,9 +201,18 @@ async def test_browse_lists_the_station_and_the_podcasts(provider: KexpProvider)
 async def test_search_for_kexp_finds_every_podcast(provider: KexpProvider) -> None:
     """Every podcast is KEXP's, so a search for KEXP finds them all with the station."""
     provider._fetch_json = _service()  # type: ignore[method-assign]
-    results = await provider.search("KEXP", [MediaType.RADIO, MediaType.PODCAST])
+    results = await provider.search("KEXP", [MediaType.RADIO, MediaType.PODCAST], limit=10)
     assert [radio.item_id for radio in results.radio] == ["kexp"]
-    assert len(results.podcasts) == 3
+    # the podcasts first, then the programs of the past shows
+    assert [podcast.name for podcast in results.podcasts] == [
+        "In Our Headphones",
+        "Live on KEXP",
+        "The Runcast with John Richards",
+        "90.TEEN",
+        "Positive Vibrations",
+        "Sounds of Survivance",
+        "Variety Mix",
+    ]
     assert len((await provider.search("kexp", [MediaType.PODCAST], limit=2)).podcasts) == 2
 
 
@@ -486,3 +570,232 @@ async def test_a_rate_limit_pauses_only_that_service(provider: KexpProvider) -> 
         assert await provider._fetch_json(PLAYS_URL, {}) is not None
         assert await provider._fetch_json(OMNY_PROGRAMS_URL, {}) is None
     assert session.get.call_count == 2
+
+
+async def test_browse_lists_the_programs_of_past_shows(provider: KexpProvider) -> None:
+    """The past shows folder lists the programs that aired, not the one on air now."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    root = await provider.browse("kexp://")
+    assert isinstance(root[2], BrowseFolder)
+    assert root[2].name == "Past shows"
+    programs = await provider.browse(root[2].path)
+    assert [program.name for program in programs] == [
+        "90.TEEN",
+        "Positive Vibrations",
+        "Sounds of Survivance",
+        "Variety Mix",
+    ]
+    assert programs[-1].item_id == "program-18"
+
+
+async def test_search_finds_a_program_by_its_host(provider: KexpProvider) -> None:
+    """A search for a host finds the program they host."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    results = await provider.search("larry rose", [MediaType.PODCAST])
+    assert [podcast.name for podcast in results.podcasts] == ["Variety Mix"]
+
+
+async def test_past_shows_are_listed_from_one_request(provider: KexpProvider) -> None:
+    """The shows of the last two weeks come in one request, kept for a while."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    with patch(TIME, return_value=AFTERNOON_START + 4 * 3600):
+        await provider.browse("kexp://shows")
+        await provider.get_podcast("program-18")
+        await provider.get_podcast_episode(MIDDAY_SHOW)
+    shows_requests = [call for call in service.await_args_list if call.args[0] == SHOWS_URL]
+    assert len(shows_requests) == 1
+    params = shows_requests[0].args[1]
+    assert params["limit"] == 500
+    since = from_iso_string(params["start_time_after"]).timestamp()
+    assert since == AFTERNOON_START + 4 * 3600 - 13 * 24 * 3600
+
+
+async def test_a_program_opens_on_its_past_shows(provider: KexpProvider) -> None:
+    """A program's episodes are its past shows, the latest first."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    podcast = await provider.get_podcast("program-18")
+    episodes = [episode async for episode in provider.get_podcast_episodes("program-18")]
+    assert (podcast.name, podcast.total_episodes) == ("Variety Mix", 3)
+    assert [episode.name for episode in episodes] == [
+        "Saturday, December 5, 3 PM with Troy Nelson",
+        "Saturday, December 5, 12 PM with Larry Rose",
+        "Saturday, December 5, 3 AM with Greta Rose",
+    ]
+    episode = await provider.get_podcast_episode(MIDDAY_SHOW)
+    assert (episode.item_id, episode.duration) == (MIDDAY_SHOW, 10842)
+
+
+async def test_an_unknown_program_or_show_is_not_found(provider: KexpProvider) -> None:
+    """A program without past shows, or a show that is not listed, is not found."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    with pytest.raises(MediaNotFoundError):
+        await provider.get_podcast("program-1")
+    with pytest.raises(MediaNotFoundError):
+        await provider.get_podcast_episode("show-68506")
+    with pytest.raises(MediaNotFoundError):
+        await provider.get_stream_details("show-1", MediaType.PODCAST_EPISODE)
+
+
+async def test_a_past_show_streams_from_the_archive(provider: KexpProvider) -> None:
+    """A past show plays its stretch of the archive file that recorded it, seekably."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    assert details.stream_type == StreamType.CUSTOM
+    assert details.audio_format.content_type == ContentType.MP3
+    assert details.audio_format.bit_rate == 128
+    assert details.media_type == MediaType.PODCAST_EPISODE
+    assert (details.duration, details.can_seek, details.allow_seek) == (10770, True, True)
+    assert details.path is None
+    assert details.stream_metadata_update_callback == provider._update_stream_metadata
+    parts = details.data[ARCHIVE_PARTS_KEY]
+    assert [(part.url, part.offset, part.seconds) for part in parts] == [
+        (AFTERNOON_FILE, 635, 10770)
+    ]
+    # the file that holds the end of the show holds its start too
+    assert len(_archive_lookups(service)) == 1
+
+
+async def test_a_show_that_runs_into_the_next_file_plays_from_both(
+    provider: KexpProvider,
+) -> None:
+    """The archive is asked for the show's end, then for what comes before that file."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    details = await provider.get_stream_details(MIDDAY_SHOW, MediaType.PODCAST_EPISODE)
+    parts = details.data[ARCHIVE_PARTS_KEY]
+    assert [(part.url, part.offset, part.seconds) for part in parts] == [
+        (MIDDAY_FILE, 592, 10207),
+        (AFTERNOON_FILE, 0, 635),
+    ]
+    assert details.duration == 10842
+    assert _archive_lookups(service) == [
+        "2026-12-05T23:00:12+00:00",
+        "2026-12-05T22:49:37+00:00",
+    ]
+    # a second play of the show asks the archive no more
+    await provider.get_stream_details(MIDDAY_SHOW, MediaType.PODCAST_EPISODE)
+    assert len(_archive_lookups(service)) == 2
+
+
+async def test_a_show_the_archive_no_longer_holds_is_not_found(provider: KexpProvider) -> None:
+    """A show the archive has no file for can't be played."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    with pytest.raises(MediaNotFoundError):
+        await provider.get_stream_details("show-68500", MediaType.PODCAST_EPISODE)
+
+
+async def test_the_audio_of_a_past_show_plays_its_stretches(provider: KexpProvider) -> None:
+    """The audio of each stretch is asked for by its bytes, one after the other."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    details = await provider.get_stream_details(MIDDAY_SHOW, MediaType.PODCAST_EPISODE)
+    session = _archive_audio(
+        provider, _audio_response(206, b"midday"), _audio_response(206, b"afternoon")
+    )
+    audio = [chunk async for chunk in provider.get_audio_stream(details, seek_position=100)]
+    assert audio == [b"midday", b"afternoon"]
+    assert [call.args[0] for call in session.get.call_args_list] == [MIDDAY_FILE, AFTERNOON_FILE]
+    assert _ranges(session) == [
+        f"bytes={(592 + 100) * 16000}-{(592 + 10207) * 16000 - 1}",
+        f"bytes=0-{635 * 16000 - 1}",
+    ]
+
+
+async def test_seeking_past_a_stretch_starts_in_the_next(provider: KexpProvider) -> None:
+    """A position in the second stretch skips the first file."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    details = await provider.get_stream_details(MIDDAY_SHOW, MediaType.PODCAST_EPISODE)
+    session = _archive_audio(provider, _audio_response(206, b"afternoon"))
+    audio = [chunk async for chunk in provider.get_audio_stream(details, seek_position=10217)]
+    assert audio == [b"afternoon"]
+    assert _ranges(session) == [f"bytes={10 * 16000}-{635 * 16000 - 1}"]
+
+
+async def test_a_broken_off_stretch_is_asked_for_again(provider: KexpProvider) -> None:
+    """When the connection drops, the audio is asked for again from where it stopped."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    session = _archive_audio(
+        provider,
+        _audio_response(206, b"12345", error=aiohttp.ClientPayloadError("dropped")),
+        _audio_response(206, b"6789"),
+    )
+    audio = [chunk async for chunk in provider.get_audio_stream(details)]
+    assert audio == [b"12345", b"6789"]
+    first = 635 * 16000
+    last = (635 + 10770) * 16000 - 1
+    assert _ranges(session) == [f"bytes={first}-{last}", f"bytes={first + 5}-{last}"]
+
+
+async def test_the_archive_refusing_a_stretch_stops_playback(provider: KexpProvider) -> None:
+    """An archive that serves the whole file instead of the stretch is not played from."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    _archive_audio(provider, _audio_response(200, b"whole file"))
+    with pytest.raises(UnplayableMediaError):
+        [chunk async for chunk in provider.get_audio_stream(details)]
+
+
+async def test_a_past_show_shows_the_song_on_air(provider: KexpProvider) -> None:
+    """Where the listener is in a past show, the song played then is shown."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    call_me = from_iso_string("2026-12-05T15:08:00-08:00").timestamp()
+    await provider._update_stream_metadata(details, int(call_me - AFTERNOON_START) + 60)
+    metadata = details.stream_metadata
+    assert metadata is not None
+    assert (metadata.title, metadata.artist) == ("Call Me", "Throwing Muses")
+    assert (
+        metadata.uri
+        == "external://track/musicbrainz_recordingid:8230a3c9-2b2e-4223-b8ee-d1ec186745af"
+    )
+    assert metadata.description is not None
+    assert metadata.description.startswith("Variety Mix with Troy Nelson")
+    # the progress is the listener's in the show
+    assert (metadata.elapsed_time, metadata.elapsed_time_last_updated) == (None, None)
+    plays_requests = [call for call in service.await_args_list if call.args[0] == PLAYS_URL]
+    assert [call.args[1]["show_ids"] for call in plays_requests] == [68504]
+
+
+async def test_a_past_show_switches_songs_when_they_are_due(provider: KexpProvider) -> None:
+    """The next update comes when the next song is due, without asking the service again."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    delivery = from_iso_string("2026-12-05T15:11:59-08:00").timestamp()
+    await provider._update_stream_metadata(details, int(delivery - AFTERNOON_START) - 2)
+    assert details.stream_metadata_update_interval == 2
+    await provider._update_stream_metadata(details, int(delivery - AFTERNOON_START))
+    assert details.stream_metadata is not None
+    assert details.stream_metadata.title == "Measuring Cup"
+    assert details.stream_metadata_update_interval == STREAM_METADATA_UPDATE_INTERVAL
+    assert len([call for call in service.await_args_list if call.args[0] == PLAYS_URL]) == 1
+
+
+@pytest.mark.parametrize(("moment"), ["2026-12-05T15:01:00-08:00", "2026-12-05T15:17:00-08:00"])
+async def test_a_past_show_shows_the_show_between_songs(
+    provider: KexpProvider, moment: str
+) -> None:
+    """Before the first song and during an air break, the show is shown."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    position = int(from_iso_string(moment).timestamp() - AFTERNOON_START)
+    await provider._update_stream_metadata(details, position)
+    assert details.stream_metadata is not None
+    assert (details.stream_metadata.title, details.stream_metadata.artist) == (
+        "Variety Mix",
+        "Troy Nelson",
+    )
+
+
+async def test_a_long_show_reads_at_most_two_pages_of_plays(provider: KexpProvider) -> None:
+    """A full page of plays brings one more page, and no more than that."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    details = await provider.get_stream_details(AFTERNOON_SHOW, MediaType.PODCAST_EPISODE)
+    with patch("music_assistant.providers.kexp.provider.SHOW_PLAYS_LIMIT", 6):
+        await provider._update_stream_metadata(details, 600)
+    plays_requests = [call for call in service.await_args_list if call.args[0] == PLAYS_URL]
+    assert [call.args[1]["offset"] for call in plays_requests] == [0, 6]

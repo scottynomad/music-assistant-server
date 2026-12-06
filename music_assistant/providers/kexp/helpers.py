@@ -58,6 +58,9 @@ class KexpShow:
     host_names: tuple[str, ...]
     tagline: str | None
     image_url: str | None
+    program_id: int | None = None
+    program_image_url: str | None = None
+    program_tags: tuple[str, ...] = ()
 
     @property
     def hosts(self) -> str | None:
@@ -152,12 +155,17 @@ def parse_show(data: dict[str, Any]) -> KexpShow | None:
     if show_id is None or program_name is None:
         return None
     hosts = tuple(name for name in (_text(n) for n in data.get("host_names") or []) if name)
+    program_image_url = _text(data.get("program_image_uri"))
+    tags = _text(data.get("program_tags")) or ""
     return KexpShow(
         show_id=show_id,
         program_name=program_name,
         host_names=hosts,
         tagline=_text(data.get("tagline")),
-        image_url=_text(data.get("image_uri")) or _text(data.get("program_image_uri")),
+        image_url=_text(data.get("image_uri")) or program_image_url,
+        program_id=_as_int(data.get("program")),
+        program_image_url=program_image_url,
+        program_tags=tuple(tag for tag in (t.strip() for t in tags.split(",")) if tag),
     )
 
 

@@ -1,0 +1,189 @@
+{
+  "next": "https://api.kexp.org/v2/plays/?format=json&limit=200&offset=200&show_ids=68504",
+  "previous": null,
+  "results": [
+    {
+      "id": 3741142,
+      "uri": "https://api.kexp.org/v2/plays/3741142/?format=json",
+      "airdate": "2026-12-05T15:18:15-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn711205.ca.archive.org/0/items/mbid-01b42951-5d8d-43b3-abf5-abf92abd1ab4/mbid-01b42951-5d8d-43b3-abf5-abf92abd1ab4-45910808154_thumb500.jpg",
+      "thumbnail_uri": "https://dn711205.ca.archive.org/0/items/mbid-01b42951-5d8d-43b3-abf5-abf92abd1ab4/mbid-01b42951-5d8d-43b3-abf5-abf92abd1ab4-45910808154_thumb250.jpg",
+      "song": "Full Spectrum Dominance",
+      "track_id": "7c457df9-5e5d-4a1c-b5cf-23eaf9c5d5d0",
+      "recording_id": "81d43e87-65dc-411e-a899-4c1e39804ace",
+      "artist": "Dummy",
+      "artist_ids": [
+        "20485631-5c2a-4cec-918a-1c7df650c072"
+      ],
+      "album": "do you love the color of the sky?",
+      "release_id": "01b42951-5d8d-43b3-abf5-abf92abd1ab4",
+      "release_group_id": "4946dcec-b799-4410-b91a-9d243cfa56fd",
+      "labels": [
+        "Polyvinyl"
+      ],
+      "label_ids": [
+        "2ad60482-164f-4e5c-ac78-1f5267d4fdc0"
+      ],
+      "release_date": "2026-10-16",
+      "rotation_status": "Heavy",
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "New third album from Los Angeles band Dummy, self-proclaimed as \"the perfect anti-zeitgeist record\". \n\nhttps://notdummy.bandcamp.com\n\nWatch Dummy's Live on KEXP performance from 2021:\nhttps://www.youtube.com/watch?v=zDb-G9DSlAg",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741141,
+      "uri": "https://api.kexp.org/v2/plays/3741141/?format=json",
+      "airdate": "2026-12-05T15:16:09-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "",
+      "thumbnail_uri": "",
+      "comment": "",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "airbreak"
+    },
+    {
+      "id": 3741140,
+      "uri": "https://api.kexp.org/v2/plays/3741140/?format=json",
+      "airdate": "2026-12-05T15:11:59-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn710201.ca.archive.org/0/items/mbid-34a0cc50-4f8f-4be0-9246-67cae74f1d18/mbid-34a0cc50-4f8f-4be0-9246-67cae74f1d18-46326069227_thumb500.jpg",
+      "thumbnail_uri": "https://dn710201.ca.archive.org/0/items/mbid-34a0cc50-4f8f-4be0-9246-67cae74f1d18/mbid-34a0cc50-4f8f-4be0-9246-67cae74f1d18-46326069227_thumb250.jpg",
+      "song": "Measuring Cup",
+      "track_id": "2297d494-2366-4542-85ff-784b68d9bd7c",
+      "recording_id": "f1c2a02c-fcad-4015-9e0c-337a9a9b4663",
+      "artist": "Delivery",
+      "artist_ids": [
+        "bc36faef-aa44-4758-9263-002091f22b0c"
+      ],
+      "album": "Zone 3",
+      "release_id": "34a0cc50-4f8f-4be0-9246-67cae74f1d18",
+      "release_group_id": "fe874df4-0e7f-4256-808f-aef10fce496a",
+      "labels": [
+        "Heavenly Recordings"
+      ],
+      "label_ids": [
+        "696ee2f4-c486-4e7a-80f4-cfd85193677a"
+      ],
+      "release_date": "2027-02-26",
+      "rotation_status": "Medium",
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "The Australian post-punk band Delivery just announced their third studio album, Zone 3, which will be released on February 26, 2027, via Heavenly Recordings. Check out the latest single!\n\nhttps://deliveryband.bandcamp.com/track/measuring-cup",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741139,
+      "uri": "https://api.kexp.org/v2/plays/3741139/?format=json",
+      "airdate": "2026-12-05T15:08:00-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn710608.ca.archive.org/0/items/mbid-6a13d243-5437-3668-bfe2-d54a8e85853b/mbid-6a13d243-5437-3668-bfe2-d54a8e85853b-9892702047_thumb500.jpg",
+      "thumbnail_uri": "https://dn710608.ca.archive.org/0/items/mbid-6a13d243-5437-3668-bfe2-d54a8e85853b/mbid-6a13d243-5437-3668-bfe2-d54a8e85853b-9892702047_thumb250.jpg",
+      "song": "Call Me",
+      "track_id": "08f0fc6a-d144-3ad8-93bc-d17f5866bad5",
+      "recording_id": "8230a3c9-2b2e-4223-b8ee-d1ec186745af",
+      "artist": "Throwing Muses",
+      "artist_ids": [
+        "b1b9d5cc-7975-43e5-960e-670583da7bc8"
+      ],
+      "album": "Throwing Muses",
+      "release_id": "6a13d243-5437-3668-bfe2-d54a8e85853b",
+      "release_group_id": "792e9843-1641-38b1-a099-88eb8bb5445c",
+      "labels": [
+        "4AD"
+      ],
+      "label_ids": [
+        "a539bb1e-f2e1-4b45-9db8-8053841e7503"
+      ],
+      "release_date": "1986-01-01",
+      "rotation_status": null,
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "This was the first album by an American band to be released on 4AD, which had concentrated primarily on British-based acts up to this point.\n\nThe release marked a shift in the label's direction; a year later 4AD would sign Pixies based in part on the band's connection to Throwing Muses, and by the mid-1990s much of the label's roster was made up of American bands. \n\nAll the songs on the album were written by Kristin Hersh, with the exception of \"Green,\" written by Tanya Donelly. The album was produced by Gil Norton, who went on to produce albums for Pixies.\n\nThe band considers the album to be untitled, with Throwing Muses the name they give to another album released in 2003. https://tinyurl.com/yya6aj7a",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741138,
+      "uri": "https://api.kexp.org/v2/plays/3741138/?format=json",
+      "airdate": "2026-12-05T15:05:37-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn710208.ca.archive.org/0/items/mbid-a642b276-5d9b-4351-b737-8d3c5e980723/mbid-a642b276-5d9b-4351-b737-8d3c5e980723-30505277376_thumb500.jpg",
+      "thumbnail_uri": "https://dn710208.ca.archive.org/0/items/mbid-a642b276-5d9b-4351-b737-8d3c5e980723/mbid-a642b276-5d9b-4351-b737-8d3c5e980723-30505277376_thumb250.jpg",
+      "song": "Clay Pigeon",
+      "track_id": "039dfe8b-e246-4d9d-bffa-108dc011efb8",
+      "recording_id": "75c641da-fe53-4744-9b36-763b3d14eb5a",
+      "artist": "binki",
+      "artist_ids": [
+        "790a1446-9a34-46fe-8b2c-24b786dd2329"
+      ],
+      "album": "Motor Function",
+      "release_id": "a642b276-5d9b-4351-b737-8d3c5e980723",
+      "release_group_id": "63922528-995a-4dd8-a031-32d559c160c6",
+      "labels": [
+        "FADER Label"
+      ],
+      "label_ids": [
+        "e4a9085f-f637-4e48-b9ac-443e4ebf68e0"
+      ],
+      "release_date": "2021-08-13",
+      "rotation_status": "Library",
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "\"Clay Pigeon\" comes from the Brooklyn artist's 2021 EP, Motor Function. Since then Binki has released another EP, Antennae (2003). \n\nhttps://binki.bandcamp.com",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    },
+    {
+      "id": 3741137,
+      "uri": "https://api.kexp.org/v2/plays/3741137/?format=json",
+      "airdate": "2026-12-05T15:02:12-08:00",
+      "show": 68504,
+      "show_uri": "https://api.kexp.org/v2/shows/68504/?format=json",
+      "image_uri": "https://dn711200.ca.archive.org/0/items/mbid-e5648344-7e08-4131-8a60-138676d0cfef/mbid-e5648344-7e08-4131-8a60-138676d0cfef-3370472226_thumb500.jpg",
+      "thumbnail_uri": "https://dn711200.ca.archive.org/0/items/mbid-e5648344-7e08-4131-8a60-138676d0cfef/mbid-e5648344-7e08-4131-8a60-138676d0cfef-3370472226_thumb250.jpg",
+      "song": "Popular",
+      "track_id": "c70dfc89-d8ff-379b-9c12-d31693d0ecb9",
+      "recording_id": "0d9a5821-d8c2-4fc0-a900-3db7790f346f",
+      "artist": "Nada Surf",
+      "artist_ids": [
+        "b9a2a9a6-7a40-48a6-bcb1-8eff5b89ad5b"
+      ],
+      "album": "High/Low",
+      "release_id": "e5648344-7e08-4131-8a60-138676d0cfef",
+      "release_group_id": "185c6b40-3361-32fa-ba46-bf7c89803058",
+      "labels": [
+        "Elektra Entertainment"
+      ],
+      "label_ids": [
+        "745f3292-03fe-44b5-babe-bc7eaa46a15d"
+      ],
+      "release_date": "1996-06-18",
+      "rotation_status": null,
+      "is_local": false,
+      "is_request": false,
+      "is_live": false,
+      "comment": "Do you remember this video? Well, check out the official, remastered video in all it's HD glory here: https://www.youtube.com/watch?v=hAFuD-S-e_E\n\nFun fact - this track was produced by Ric Ocasek of The Cars.",
+      "location": 1,
+      "location_name": "Default",
+      "play_type": "trackplay"
+    }
+  ]
+}

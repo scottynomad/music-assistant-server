@@ -7,6 +7,8 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -40,11 +42,35 @@ from music_assistant.helpers.podcast_parsers import (
 from music_assistant.helpers.throttle_retry import Throttler
 from music_assistant.models.music_provider import MusicProvider
 
+from .archive import (
+    PROGRAM_PREFIX,
+    SHOW_PREFIX,
+    ArchiveFile,
+    ArchivePart,
+    PastShow,
+    archive_parts,
+    matches_program,
+    parse_archive_file,
+    parse_past_shows,
+    played_at,
+    program_item,
+    programs_of,
+    show_episode,
+)
 from .constants import (
     API_TIMEOUT,
+    ARCHIVE_BITRATE,
+    ARCHIVE_CHUNK_SIZE,
+    ARCHIVE_RETRIES,
+    ARCHIVE_TIMEOUT,
+    ARCHIVE_URL,
+    MAX_ARCHIVE_FILES,
     NO_ARTWORK_FILE,
     NO_ARTWORK_PATH,
     OMNY_PROGRAMS_URL,
+    PAST_SHOW_CACHE_SIZE,
+    PAST_SHOW_DAYS,
+    PAST_SHOWS_FOLDER,
     PLAYS_CACHE_TTL,
     PLAYS_LIMIT,
     PLAYS_URL,
@@ -53,7 +79,12 @@ from .constants import (
     PODCASTS_FOLDER,
     RATE_LIMITED_BACKOFF,
     SHOW_CACHE_SIZE,
+    SHOW_PLAYS_LIMIT,
+    SHOW_PLAYS_PAGES,
     SHOW_URL,
+    SHOWS_CACHE_TTL,
+    SHOWS_LIMIT,
+    SHOWS_URL,
     STATION_ID,
     STATION_NAME,
     STREAM_DELAY,
@@ -78,6 +109,15 @@ from .podcasts import KexpPodcast, matches_query, parse_programs, podcast_item
 LAST_SONG_KEY = "kexp_last_song"
 HEARD_KEY = "kexp_heard"
 
+# Keys in StreamDetails.data of a past show: the show, and the stretches of archive files
+# that play it.
+PAST_SHOW_KEY = "kexp_past_show"
+ARCHIVE_PARTS_KEY = "kexp_archive_parts"
+
+# Seconds an archive file is looked up before the moment it should hold: the files overlap,
+# so the one that started before then holds it.
+ARCHIVE_LOOKUP_MARGIN = 30
+
 
 class KexpProvider(MusicProvider):
     """KEXP Music Provider for Music Assistant."""
@@ -86,6 +126,9 @@ class KexpProvider(MusicProvider):
     _plays_cache: tuple[float, list[KexpPlay]] | None
     _shows: OrderedDict[int, KexpShow]
     _podcasts_cache: tuple[float, list[KexpPodcast]] | None
+    _past_shows_cache: tuple[float, list[PastShow]] | None
+    _show_plays: OrderedDict[int, list[KexpPlay]]
+    _archive_parts: OrderedDict[int, list[ArchivePart]]
     _paused_until: dict[str, float]
 
     @property
@@ -106,6 +149,9 @@ class KexpProvider(MusicProvider):
         self._plays_cache = None
         self._shows = OrderedDict()
         self._podcasts_cache = None
+        self._past_shows_cache = None
+        self._show_plays = OrderedDict()
+        self._archive_parts = OrderedDict()
         self._paused_until = {}
 
     async def get_radio(self, prov_radio_id: str) -> Radio:
@@ -120,7 +166,7 @@ class KexpProvider(MusicProvider):
         media_types: list[MediaType],
         limit: int = 5,
     ) -> SearchResults:
-        """Perform search for the station and its podcasts."""
+        """Perform search for the station, its podcasts and the programs of its past shows."""
         results = SearchResults()
         query = search_query.lower().strip()
         if not query or limit < 1:
@@ -129,16 +175,25 @@ class KexpProvider(MusicProvider):
         if MediaType.RADIO in media_types and (names_kexp or query in STATION_NAME.lower()):
             results.radio = [parse_radio(self.instance_id, self.domain)]
         if MediaType.PODCAST in media_types:
-            # every podcast is KEXP's, so a search for KEXP finds them all
-            results.podcasts = [
+            # every podcast and program is KEXP's, so a search for KEXP finds them all
+            podcasts = [
                 podcast_item(podcast, self.instance_id, self.domain)
                 for podcast in await self._get_podcasts()
                 if names_kexp or matches_query(podcast, query)
-            ][:limit]
+            ]
+            programs = [
+                program_item(shows, self.instance_id, self.domain)
+                for shows in programs_of(await self._get_past_shows())
+                if names_kexp or matches_program(shows, query)
+            ]
+            results.podcasts = [*podcasts, *programs][:limit]
         return results
 
     async def get_podcast(self, prov_podcast_id: str) -> Podcast:
-        """Get full podcast details by id."""
+        """Get full podcast details by id: a podcast, or a program with its past shows."""
+        if prov_podcast_id.startswith(PROGRAM_PREFIX):
+            shows = await self._get_program_shows(prov_podcast_id)
+            return program_item(shows, self.instance_id, self.domain)
         podcast = await self._get_listed_podcast(prov_podcast_id)
         feed = await self._get_feed(podcast)
         return parse_podcast(
@@ -150,13 +205,20 @@ class KexpProvider(MusicProvider):
         )
 
     async def get_podcast_episodes(self, prov_podcast_id: str) -> AsyncGenerator[PodcastEpisode]:
-        """Get all episodes of a podcast, the newest first."""
+        """Get all episodes of a podcast, or the past shows of a program, the newest first."""
+        if prov_podcast_id.startswith(PROGRAM_PREFIX):
+            for show in await self._get_program_shows(prov_podcast_id):
+                yield show_episode(show, self.instance_id, self.domain)
+            return
         podcast = await self._get_listed_podcast(prov_podcast_id)
         for episode in self._parse_episodes(podcast, await self._get_feed(podcast)):
             yield episode
 
     async def get_podcast_episode(self, prov_episode_id: str) -> PodcastEpisode:
-        """Get (full) podcast episode details by id."""
+        """Get (full) podcast episode details by id: a podcast episode, or a past show."""
+        if prov_episode_id.startswith(SHOW_PREFIX):
+            show = await self._get_past_show(prov_episode_id)
+            return show_episode(show, self.instance_id, self.domain)
         podcast_id = prov_episode_id.split(" ", 1)[0]
         podcast = await self._get_listed_podcast(podcast_id)
         for episode in self._parse_episodes(podcast, await self._get_feed(podcast)):
@@ -165,7 +227,9 @@ class KexpProvider(MusicProvider):
         raise MediaNotFoundError(f"Unknown podcast episode: {prov_episode_id}")
 
     async def get_stream_details(self, item_id: str, media_type: MediaType) -> StreamDetails:
-        """Get streamdetails for the station or a podcast episode."""
+        """Get streamdetails for the station, a podcast episode or a past show."""
+        if media_type == MediaType.PODCAST_EPISODE and item_id.startswith(SHOW_PREFIX):
+            return await self._get_past_show_stream_details(item_id)
         if media_type == MediaType.PODCAST_EPISODE:
             return await self._get_episode_stream_details(item_id)
         if media_type != MediaType.RADIO:
@@ -200,14 +264,20 @@ class KexpProvider(MusicProvider):
 
     async def browse(self, path: str) -> Sequence[MediaItemType | ItemMapping | BrowseFolder]:
         """
-        Browse this provider's items: the station, and a folder with the podcasts.
+        Browse this provider's items: the station, the podcasts and the programs of past shows.
 
         :param path: The path to browse, e.g. kexp://podcasts.
         """
-        if path.split("://", 1)[-1] == PODCASTS_FOLDER:
+        folder = path.split("://", 1)[-1]
+        if folder == PODCASTS_FOLDER:
             return [
                 podcast_item(podcast, self.instance_id, self.domain)
                 for podcast in await self._get_podcasts()
+            ]
+        if folder == PAST_SHOWS_FOLDER:
+            return [
+                program_item(shows, self.instance_id, self.domain)
+                for shows in programs_of(await self._get_past_shows())
             ]
         return [
             parse_radio(self.instance_id, self.domain),
@@ -218,7 +288,37 @@ class KexpProvider(MusicProvider):
                 name="Podcasts",
                 translation_key="podcasts",
             ),
+            BrowseFolder(
+                item_id=PAST_SHOWS_FOLDER,
+                provider=self.instance_id,
+                path=f"{self.instance_id}://{PAST_SHOWS_FOLDER}",
+                name="Past shows",
+                translation_key="past_shows",
+            ),
         ]
+
+    async def get_audio_stream(
+        self, streamdetails: StreamDetails, seek_position: int = 0
+    ) -> AsyncGenerator[bytes]:
+        """
+        Return the audio of a past show, from KEXP's archive.
+
+        :param streamdetails: The StreamDetails previously returned by get_stream_details.
+        :param seek_position: Position in the show (seconds) to start from.
+        """
+        data = streamdetails.data if isinstance(streamdetails.data, dict) else {}
+        parts: list[ArchivePart] | None = data.get(ARCHIVE_PARTS_KEY)
+        if not parts:
+            parts = await self._get_show_archive(await self._get_past_show(streamdetails.item_id))
+        skip = max(0, seek_position)
+        for part in parts:
+            if skip >= part.seconds:
+                skip -= part.seconds
+                continue
+            first, last = part.byte_range(skip)
+            skip = 0
+            async for chunk in self._get_archive_audio(part.url, first, last):
+                yield chunk
 
     async def resolve_image(self, path: str) -> str | bytes | None:
         """
@@ -237,8 +337,11 @@ class KexpProvider(MusicProvider):
         Update stream metadata callback called by player queue controller.
 
         :param stream_details: StreamDetails object to update with metadata.
-        :param elapsed_time: Elapsed playback time in seconds (unused for KEXP).
+        :param elapsed_time: Position in the stream (seconds), which only a past show uses.
         """
+        if stream_details.media_type == MediaType.PODCAST_EPISODE:
+            await self._update_past_show_metadata(stream_details, elapsed_time)
+            return
         stream_details.stream_metadata_update_interval = STREAM_METADATA_UPDATE_INTERVAL
         plays = await self._get_latest_plays()
         if plays is None:
@@ -419,6 +522,209 @@ class KexpProvider(MusicProvider):
             can_seek=True,
             allow_seek=True,
         )
+
+    async def _update_past_show_metadata(
+        self, stream_details: StreamDetails, position: int
+    ) -> None:
+        """
+        Show the song a past show plays where the listener is.
+
+        :param stream_details: The StreamDetails of the past show.
+        :param position: The listener's position in the show (seconds).
+        """
+        data = stream_details.data if isinstance(stream_details.data, dict) else {}
+        show: PastShow | None = data.get(PAST_SHOW_KEY)
+        if show is None or (plays := await self._get_show_plays(show.show.show_id)) is None:
+            return
+        at = show.start.timestamp() + position
+        play, following = played_at(plays, at)
+        # the next song is due at a known moment, so the display switches right then
+        due_in = math.ceil(following.airdate - at) if following is not None else None
+        stream_details.stream_metadata_update_interval = max(
+            1, min(STREAM_METADATA_UPDATE_INTERVAL, due_in or STREAM_METADATA_UPDATE_INTERVAL)
+        )
+        metadata = build_stream_metadata(play, show.show, at, at, self._no_artwork_url())
+        if metadata is not None:
+            # the progress shown is the listener's in the show, which they can seek in
+            metadata = replace(metadata, elapsed_time=None, elapsed_time_last_updated=None)
+        if not same_display(stream_details.stream_metadata, metadata):
+            stream_details.stream_metadata = metadata
+
+    async def _get_past_shows(self) -> list[PastShow]:
+        """Get the shows of the last two weeks that ended, the latest first."""
+        now = time.time()
+        cached = self._past_shows_cache
+        if cached is not None and now - cached[0] < SHOWS_CACHE_TTL:
+            return cached[1]
+        since = datetime.fromtimestamp(now, UTC) - timedelta(days=PAST_SHOW_DAYS)
+        data = await self._fetch_json(
+            SHOWS_URL,
+            {"format": "json", "limit": SHOWS_LIMIT, "start_time_after": since.isoformat()},
+        )
+        if data is None:
+            return cached[1] if cached is not None else []
+        shows = parse_past_shows(data)
+        self._past_shows_cache = (now, shows)
+        return shows
+
+    async def _get_program_shows(self, program_item_id: str) -> list[PastShow]:
+        """
+        Get the past shows of a program, the latest first.
+
+        :param program_item_id: The program's id as a podcast.
+        :raises MediaNotFoundError: The program aired no show in the last two weeks.
+        """
+        shows = [s for s in await self._get_past_shows() if s.program_item_id == program_item_id]
+        if not shows:
+            raise MediaNotFoundError(f"No past shows of program: {program_item_id}")
+        return shows
+
+    async def _get_past_show(self, show_item_id: str) -> PastShow:
+        """
+        Get a past show.
+
+        :param show_item_id: The show's id as a podcast episode.
+        :raises MediaNotFoundError: The show is not one of the last two weeks.
+        """
+        for show in await self._get_past_shows():
+            if show.item_id == show_item_id:
+                return show
+        raise MediaNotFoundError(f"Unknown past show: {show_item_id}")
+
+    async def _get_past_show_stream_details(self, item_id: str) -> StreamDetails:
+        """
+        Get streamdetails for a past show, which plays from KEXP's archive.
+
+        :param item_id: The show's id as a podcast episode.
+        :raises MediaNotFoundError: The show is unknown, or the archive holds no recording of it.
+        """
+        show = await self._get_past_show(item_id)
+        parts = await self._get_show_archive(show)
+        return StreamDetails(
+            provider=self.instance_id,
+            item_id=item_id,
+            audio_format=AudioFormat(
+                content_type=ContentType.MP3,
+                sample_rate=44100,
+                channels=2,
+                bit_rate=ARCHIVE_BITRATE,
+            ),
+            media_type=MediaType.PODCAST_EPISODE,
+            stream_type=StreamType.CUSTOM,
+            duration=sum(part.seconds for part in parts),
+            can_seek=True,
+            allow_seek=True,
+            stream_metadata_update_callback=self._update_stream_metadata,
+            stream_metadata_update_interval=STREAM_METADATA_UPDATE_INTERVAL,
+            data={PAST_SHOW_KEY: show, ARCHIVE_PARTS_KEY: parts},
+        )
+
+    async def _get_show_archive(self, show: PastShow) -> list[ArchivePart]:
+        """
+        Get the stretches of KEXP's archive files that play a show, in order.
+
+        :param show: The past show.
+        :raises MediaNotFoundError: The archive holds no recording of all of the show.
+        """
+        show_id = show.show.show_id
+        if (parts := self._archive_parts.get(show_id)) is not None:
+            self._archive_parts.move_to_end(show_id)
+            return parts
+        start, end = int(show.start.timestamp()), int(show.end.timestamp())
+        # the file that holds the show's end is found first, then the ones before it, until
+        # one holds its start
+        files: list[ArchiveFile] = []
+        at = max(start, end - ARCHIVE_LOOKUP_MARGIN)
+        for _ in range(MAX_ARCHIVE_FILES):
+            file = await self._find_archive_file(at)
+            if file is None or (files and file.start >= files[0].start):
+                break
+            files.insert(0, file)
+            if file.start <= start:
+                parts = archive_parts(files, start, end)
+                self._archive_parts[show_id] = parts
+                while len(self._archive_parts) > PAST_SHOW_CACHE_SIZE:
+                    self._archive_parts.popitem(last=False)
+                return parts
+            at = file.start - ARCHIVE_LOOKUP_MARGIN
+        raise MediaNotFoundError(f"KEXP's archive holds no recording of show {show_id}")
+
+    async def _find_archive_file(self, at: int) -> ArchiveFile | None:
+        """
+        Find the archive file that holds a moment of the stream, or None if there is none.
+
+        :param at: The moment (epoch seconds).
+        """
+        moment = datetime.fromtimestamp(at, UTC).isoformat()
+        data = await self._fetch_json(
+            ARCHIVE_URL, {"timestamp": moment, "bitrate": ARCHIVE_BITRATE}
+        )
+        return parse_archive_file(data, at) if data is not None else None
+
+    async def _get_archive_audio(self, url: str, first: int, last: int) -> AsyncGenerator[bytes]:
+        """
+        Get a stretch of an archive file, asked for again where it stopped if it breaks off.
+
+        :param url: The archive file.
+        :param first: The first byte of the stretch.
+        :param last: The last byte of the stretch.
+        :raises UnplayableMediaError: The archive does not serve the stretch.
+        """
+        position = first
+        failures = 0
+        while position <= last:
+            started_at = position
+            try:
+                async with self.mass.http_session.get(
+                    url, headers={"Range": f"bytes={position}-{last}"}, timeout=ARCHIVE_TIMEOUT
+                ) as response:
+                    if response.status == 416:
+                        # the file ends before the stretch
+                        return
+                    if response.status != 206:
+                        raise UnplayableMediaError(
+                            f"KEXP's archive returned status {response.status} for {url}"
+                        )
+                    async for chunk in response.content.iter_chunked(ARCHIVE_CHUNK_SIZE):
+                        position += len(chunk)
+                        yield chunk
+                return
+            except (aiohttp.ClientPayloadError, aiohttp.ClientConnectionError, TimeoutError) as err:
+                failures = 0 if position > started_at else failures + 1
+                if failures > ARCHIVE_RETRIES:
+                    raise UnplayableMediaError(f"KEXP's archive broke off: {err}") from err
+                self.logger.debug("KEXP's archive broke off at byte %s, asking again", position)
+
+    async def _get_show_plays(self, show_id: int) -> list[KexpPlay] | None:
+        """
+        Get the plays of a past show, the latest first, or None if unavailable.
+
+        :param show_id: The show's id at the playlist service.
+        """
+        if (plays := self._show_plays.get(show_id)) is not None:
+            self._show_plays.move_to_end(show_id)
+            return plays
+        plays = []
+        for page in range(SHOW_PLAYS_PAGES):
+            data = await self._fetch_json(
+                PLAYS_URL,
+                {
+                    "format": "json",
+                    "limit": SHOW_PLAYS_LIMIT,
+                    "offset": page * SHOW_PLAYS_LIMIT,
+                    "show_ids": show_id,
+                },
+            )
+            if data is None:
+                return None
+            plays.extend(parse_plays(data))
+            if len(data.get("results") or []) < SHOW_PLAYS_LIMIT:
+                break
+        plays.sort(key=lambda play: play.airdate, reverse=True)
+        self._show_plays[show_id] = plays
+        while len(self._show_plays) > PAST_SHOW_CACHE_SIZE:
+            self._show_plays.popitem(last=False)
+        return plays
 
     async def _fetch_json(self, url: str, params: dict[str, Any]) -> dict[str, Any] | None:
         """
