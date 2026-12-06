@@ -6,8 +6,9 @@ import asyncio
 import math
 import time
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from music_assistant_models.enums import ContentType, ImageType, MediaType, StreamType
@@ -18,6 +19,8 @@ from music_assistant_models.media_items import (
     ItemMapping,
     MediaItemImage,
     MediaItemType,
+    Podcast,
+    PodcastEpisode,
     Radio,
     SearchResults,
 )
@@ -27,6 +30,13 @@ from music_assistant.controllers.streams.constants import (
     STREAMDETAILS_INBAND_TITLE_HANDOFF_KEY,
     STREAMDETAILS_INBAND_TITLE_KEY,
 )
+from music_assistant.helpers.podcast_parsers import (
+    find_episode_stream_url,
+    get_cached_podcast,
+    get_episode_positions,
+    parse_podcast,
+    parse_podcast_episode,
+)
 from music_assistant.helpers.throttle_retry import Throttler
 from music_assistant.models.music_provider import MusicProvider
 
@@ -34,9 +44,13 @@ from .constants import (
     API_TIMEOUT,
     NO_ARTWORK_FILE,
     NO_ARTWORK_PATH,
+    OMNY_PROGRAMS_URL,
     PLAYS_CACHE_TTL,
     PLAYS_LIMIT,
     PLAYS_URL,
+    PODCAST_FEED_CACHE_TTL,
+    PODCASTS_CACHE_TTL,
+    PODCASTS_FOLDER,
     RATE_LIMITED_BACKOFF,
     SHOW_CACHE_SIZE,
     SHOW_URL,
@@ -57,6 +71,7 @@ from .helpers import (
     parse_show,
     same_display,
 )
+from .podcasts import KexpPodcast, matches_query, parse_programs, podcast_item
 
 # Keys in StreamDetails.data: the airdate of the last song the stream named, and the
 # entry the listener hears with the time they reached it.
@@ -70,7 +85,8 @@ class KexpProvider(MusicProvider):
     _throttler: Throttler
     _plays_cache: tuple[float, list[KexpPlay]] | None
     _shows: OrderedDict[int, KexpShow]
-    _paused_until: float
+    _podcasts_cache: tuple[float, list[KexpPodcast]] | None
+    _paused_until: dict[str, float]
 
     @property
     def max_concurrent_streams(self) -> None:
@@ -82,14 +98,15 @@ class KexpProvider(MusicProvider):
         """Return the media types this provider can serve."""
         # Without library support the base implementation would report none, which would
         # keep the provider out of search-based lookups.
-        return {MediaType.RADIO}
+        return {MediaType.RADIO, MediaType.PODCAST, MediaType.PODCAST_EPISODE}
 
     async def handle_async_init(self) -> None:
         """Handle async initialization of the provider."""
         self._throttler = Throttler(rate_limit=2, period=1.0)
         self._plays_cache = None
         self._shows = OrderedDict()
-        self._paused_until = 0.0
+        self._podcasts_cache = None
+        self._paused_until = {}
 
     async def get_radio(self, prov_radio_id: str) -> Radio:
         """Get full radio details by id."""
@@ -103,17 +120,54 @@ class KexpProvider(MusicProvider):
         media_types: list[MediaType],
         limit: int = 5,
     ) -> SearchResults:
-        """Perform search for the station."""
+        """Perform search for the station and its podcasts."""
         results = SearchResults()
         query = search_query.lower().strip()
-        if MediaType.RADIO not in media_types or not query or limit < 1:
+        if not query or limit < 1:
             return results
-        if query in STATION_NAME.lower() or STATION_ID in query:
+        names_kexp = STATION_ID in query
+        if MediaType.RADIO in media_types and (names_kexp or query in STATION_NAME.lower()):
             results.radio = [parse_radio(self.instance_id, self.domain)]
+        if MediaType.PODCAST in media_types:
+            # every podcast is KEXP's, so a search for KEXP finds them all
+            results.podcasts = [
+                podcast_item(podcast, self.instance_id, self.domain)
+                for podcast in await self._get_podcasts()
+                if names_kexp or matches_query(podcast, query)
+            ][:limit]
         return results
 
+    async def get_podcast(self, prov_podcast_id: str) -> Podcast:
+        """Get full podcast details by id."""
+        podcast = await self._get_listed_podcast(prov_podcast_id)
+        feed = await self._get_feed(podcast)
+        return parse_podcast(
+            feed_url=podcast.feed_url,
+            parsed_feed=feed,
+            instance_id=self.instance_id,
+            domain=self.domain,
+            mass_item_id=podcast.podcast_id,
+        )
+
+    async def get_podcast_episodes(self, prov_podcast_id: str) -> AsyncGenerator[PodcastEpisode]:
+        """Get all episodes of a podcast, the newest first."""
+        podcast = await self._get_listed_podcast(prov_podcast_id)
+        for episode in self._parse_episodes(podcast, await self._get_feed(podcast)):
+            yield episode
+
+    async def get_podcast_episode(self, prov_episode_id: str) -> PodcastEpisode:
+        """Get (full) podcast episode details by id."""
+        podcast_id = prov_episode_id.split(" ", 1)[0]
+        podcast = await self._get_listed_podcast(podcast_id)
+        for episode in self._parse_episodes(podcast, await self._get_feed(podcast)):
+            if episode.item_id == prov_episode_id:
+                return episode
+        raise MediaNotFoundError(f"Unknown podcast episode: {prov_episode_id}")
+
     async def get_stream_details(self, item_id: str, media_type: MediaType) -> StreamDetails:
-        """Get streamdetails for the station."""
+        """Get streamdetails for the station or a podcast episode."""
+        if media_type == MediaType.PODCAST_EPISODE:
+            return await self._get_episode_stream_details(item_id)
         if media_type != MediaType.RADIO:
             raise UnplayableMediaError(f"Unsupported media type: {media_type}")
         if item_id != STATION_ID:
@@ -145,8 +199,26 @@ class KexpProvider(MusicProvider):
         return stream_details
 
     async def browse(self, path: str) -> Sequence[MediaItemType | ItemMapping | BrowseFolder]:
-        """Browse this provider's items: the station."""
-        return [parse_radio(self.instance_id, self.domain)]
+        """
+        Browse this provider's items: the station, and a folder with the podcasts.
+
+        :param path: The path to browse, e.g. kexp://podcasts.
+        """
+        if path.split("://", 1)[-1] == PODCASTS_FOLDER:
+            return [
+                podcast_item(podcast, self.instance_id, self.domain)
+                for podcast in await self._get_podcasts()
+            ]
+        return [
+            parse_radio(self.instance_id, self.domain),
+            BrowseFolder(
+                item_id=PODCASTS_FOLDER,
+                provider=self.instance_id,
+                path=f"{self.instance_id}://{PODCASTS_FOLDER}",
+                name="Podcasts",
+                translation_key="podcasts",
+            ),
+        ]
 
     async def resolve_image(self, path: str) -> str | bytes | None:
         """
@@ -258,14 +330,106 @@ class KexpProvider(MusicProvider):
             self._shows.popitem(last=False)
         return show
 
+    async def _get_podcasts(self) -> list[KexpPodcast]:
+        """Get the podcasts KEXP publishes, or the ones listed before when Omny can't say."""
+        now = time.time()
+        cached = self._podcasts_cache
+        if cached is not None and now - cached[0] < PODCASTS_CACHE_TTL:
+            return cached[1]
+        data = await self._fetch_json(OMNY_PROGRAMS_URL, {})
+        if data is None:
+            return cached[1] if cached is not None else []
+        podcasts = parse_programs(data)
+        self._podcasts_cache = (now, podcasts)
+        return podcasts
+
+    async def _get_listed_podcast(self, podcast_id: str) -> KexpPodcast:
+        """
+        Get a podcast KEXP publishes.
+
+        :param podcast_id: The podcast's id at Omny.
+        :raises MediaNotFoundError: KEXP publishes no such podcast.
+        """
+        for podcast in await self._get_podcasts():
+            if podcast.podcast_id == podcast_id:
+                return podcast
+        raise MediaNotFoundError(f"Unknown podcast: {podcast_id}")
+
+    async def _get_feed(self, podcast: KexpPodcast) -> dict[str, Any]:
+        """
+        Get the parsed feed of a podcast, read again once the cached copy is too old.
+
+        :param podcast: The podcast.
+        :raises MediaNotFoundError: The feed is gone or is no valid feed.
+        :raises ProviderUnavailableError: The feed could not be read right now.
+        """
+        return await get_cached_podcast(
+            mass=self.mass,
+            provider_instance_id=self.instance_id,
+            feed_url=podcast.feed_url,
+            cache_expiration=PODCAST_FEED_CACHE_TTL,
+        )
+
+    def _parse_episodes(self, podcast: KexpPodcast, feed: dict[str, Any]) -> list[PodcastEpisode]:
+        """
+        Parse the episodes of a podcast's feed, in the order of the feed.
+
+        :param podcast: The podcast.
+        :param feed: The parsed feed of the podcast.
+        """
+        episodes: list[dict[str, Any]] = feed.get("episodes") or []
+        positions = get_episode_positions(episodes)
+        parsed = (
+            parse_podcast_episode(
+                episode=episode,
+                prov_podcast_id=podcast.podcast_id,
+                position=position,
+                podcast_cover=feed.get("cover_url") or podcast.image_url,
+                podcast_name=feed.get("title") or podcast.name,
+                instance_id=self.instance_id,
+                domain=self.domain,
+            )
+            for position, episode in zip(positions, episodes, strict=True)
+        )
+        return [episode for episode in parsed if episode is not None]
+
+    async def _get_episode_stream_details(self, item_id: str) -> StreamDetails:
+        """
+        Get streamdetails for a podcast episode.
+
+        :param item_id: The episode's id: the podcast's id and the episode's guid.
+        :raises MediaNotFoundError: The podcast or the episode is unknown.
+        """
+        podcast_id, _, guid_or_stream_url = item_id.partition(" ")
+        podcast = await self._get_listed_podcast(podcast_id)
+        feed = await self._get_feed(podcast)
+        stream_url = find_episode_stream_url(
+            parsed_feed=feed, guid_or_stream_url=guid_or_stream_url
+        )
+        if stream_url is None:
+            raise MediaNotFoundError(f"Unknown podcast episode: {item_id}")
+        return StreamDetails(
+            provider=self.instance_id,
+            item_id=item_id,
+            # Omny's audio links carry a query, so the format is read from the path alone
+            audio_format=AudioFormat(content_type=ContentType.try_parse(urlsplit(stream_url).path)),
+            media_type=MediaType.PODCAST_EPISODE,
+            stream_type=StreamType.HTTP,
+            path=stream_url,
+            can_seek=True,
+            allow_seek=True,
+        )
+
     async def _fetch_json(self, url: str, params: dict[str, Any]) -> dict[str, Any] | None:
         """
-        Get a JSON answer of the playlist service, or None if unavailable.
+        Get a JSON answer of KEXP's playlist service or of Omny, or None if unavailable.
 
         :param url: The address to ask.
         :param params: The query parameters of the request.
         """
-        if time.time() < self._paused_until:
+        # a service that asked to wait is left alone, the other one is still asked
+        host = urlsplit(url).netloc
+        if time.time() < self._paused_until.get(host, 0.0):
             return None
         try:
             async with (
@@ -273,17 +437,15 @@ class KexpProvider(MusicProvider):
                 self.mass.http_session.get(url, params=params, timeout=API_TIMEOUT) as response,
             ):
                 if response.status == 429:
-                    self._paused_until = time.time() + _retry_after(response)
-                    self.logger.debug("KEXP playlist service asked to wait, pausing requests")
+                    self._paused_until[host] = time.time() + _retry_after(response)
+                    self.logger.debug("%s asked to wait, pausing requests to it", host)
                     return None
                 if response.status != 200:
-                    self.logger.debug(
-                        "KEXP playlist service returned status %s for %s", response.status, url
-                    )
+                    self.logger.debug("%s returned status %s for %s", host, response.status, url)
                     return None
                 data: dict[str, Any] = await response.json()
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
-            self.logger.debug("KEXP playlist request failed for %s: %s", url, err)
+            self.logger.debug("Request failed for %s: %s", url, err)
             return None
         return data
 

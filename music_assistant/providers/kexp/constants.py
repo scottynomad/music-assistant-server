@@ -48,6 +48,22 @@ STALE_TRACK_AGE = 16 * 60
 # How many shows to keep in memory; a show runs for hours, so only the latest few matter.
 SHOW_CACHE_SIZE = 4
 
+# KEXP publishes its podcasts on Omny: one request lists them all, and each podcast has a feed.
+OMNY_ORG_ID = "bad5d079-8dcb-4630-8770-aa090049131d"
+OMNY_PROGRAMS_URL = f"https://api.omny.fm/orgs/{OMNY_ORG_ID}/programs"
+OMNY_FEED_URL = (
+    "https://www.omnycontent.com/d/playlist/{org_id}/{program_id}/{playlist_id}/podcast.rss"
+)
+
+# Seconds the list of podcasts is kept: KEXP starts or ends one a few times a year.
+PODCASTS_CACHE_TTL = 24 * 60 * 60
+
+# Seconds a podcast's feed is kept: KEXP adds an episode at most daily.
+PODCAST_FEED_CACHE_TTL = 6 * 60 * 60
+
+# The browse folder that lists the podcasts.
+PODCASTS_FOLDER = "podcasts"
+
 # Per-request timeout for the playlist service.
 API_TIMEOUT = aiohttp.ClientTimeout(total=5)
 

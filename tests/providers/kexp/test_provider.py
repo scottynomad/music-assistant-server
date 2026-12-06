@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import podcastparser
 import pytest
 from music_assistant_models.enums import ContentType, MediaType, StreamType
 from music_assistant_models.errors import MediaNotFoundError, UnplayableMediaError
+from music_assistant_models.media_items import BrowseFolder
 
 from music_assistant.controllers.streams.constants import (
     STREAMDETAILS_INBAND_TITLE_HANDOFF_KEY,
@@ -19,6 +21,7 @@ from music_assistant.helpers.datetime import from_iso_string
 from music_assistant.providers.kexp import SUPPORTED_FEATURES
 from music_assistant.providers.kexp.constants import (
     NO_ARTWORK_PATH,
+    OMNY_PROGRAMS_URL,
     PLAYS_URL,
     STREAM_DELAY,
     STREAM_METADATA_UPDATE_INTERVAL,
@@ -27,11 +30,22 @@ from music_assistant.providers.kexp.constants import (
 from music_assistant.providers.kexp.provider import LAST_SONG_KEY, KexpProvider
 
 FIXTURES = Path(__file__).parent / "fixtures"
+FEED = "music_assistant.providers.kexp.provider.get_cached_podcast"
+
+LIVE_ON_KEXP = "18f3a48e-1c64-43e8-96e9-aa40002038ee"
+HERMANOS = f"{LIVE_ON_KEXP} 639ac2ed-060f-4454-a736-b504013f3bce"
 TIME = "music_assistant.providers.kexp.provider.time.time"
 
 # when the listener hears "Johnny Is Dead", and "Put It in the Air" is logged but not heard yet
 Q_TIP_HEARD = from_iso_string("2026-12-05T15:40:50-08:00").timestamp() + STREAM_DELAY + 60
 TALIB_ON_AIR = from_iso_string("2026-12-05T15:43:51-08:00").timestamp()
+
+
+def _feed() -> dict[str, Any]:
+    """Return a podcast feed as the feed helpers parse it."""
+    with (FIXTURES / "podcast.rss").open("rb") as feed:
+        parsed: dict[str, Any] = podcastparser.parse("https://feed.example/podcast.rss", feed)
+    return parsed
 
 
 def _fixture(name: str) -> dict[str, Any]:
@@ -46,6 +60,8 @@ def _service(plays: dict[str, Any] | None = None, show: dict[str, Any] | None = 
     show = _fixture("show") if show is None else show
 
     async def answer(url: str, _params: dict[str, Any]) -> dict[str, Any] | None:
+        if url == OMNY_PROGRAMS_URL:
+            return _fixture("omny_programs")
         return plays if url == PLAYS_URL else show
 
     return AsyncMock(side_effect=answer)
@@ -93,15 +109,117 @@ async def test_search_finds_the_station(provider: KexpProvider) -> None:
     assert not (await provider.search("kexp", [MediaType.TRACK])).radio
 
 
-async def test_browse_lists_the_station(provider: KexpProvider) -> None:
-    """Browsing lists the one station."""
-    items = await provider.browse("kexp://")
-    assert [item.item_id for item in items] == ["kexp"]
+async def test_browse_lists_the_station_and_the_podcasts(provider: KexpProvider) -> None:
+    """Browsing lists the station and a folder with the podcasts, by name."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    root = await provider.browse("kexp://")
+    assert [item.item_id for item in root] == ["kexp", "podcasts"]
+    assert isinstance(root[1], BrowseFolder)
+    podcasts = await provider.browse(root[1].path)
+    assert [item.name for item in podcasts] == [
+        "In Our Headphones",
+        "Live on KEXP",
+        "The Runcast with John Richards",
+    ]
 
 
-def test_station_counts_as_radio_for_searches(provider: KexpProvider) -> None:
-    """The station takes part in search-based lookups such as matching library radios."""
-    assert provider.supported_media_types == {MediaType.RADIO}
+async def test_search_for_kexp_finds_every_podcast(provider: KexpProvider) -> None:
+    """Every podcast is KEXP's, so a search for KEXP finds them all with the station."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    results = await provider.search("KEXP", [MediaType.RADIO, MediaType.PODCAST])
+    assert [radio.item_id for radio in results.radio] == ["kexp"]
+    assert len(results.podcasts) == 3
+    assert len((await provider.search("kexp", [MediaType.PODCAST], limit=2)).podcasts) == 2
+
+
+async def test_search_finds_a_podcast_by_name(provider: KexpProvider) -> None:
+    """A search for a podcast finds that podcast, and not the station."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    results = await provider.search("runcast", [MediaType.RADIO, MediaType.PODCAST])
+    assert not results.radio
+    assert [podcast.name for podcast in results.podcasts] == ["The Runcast with John Richards"]
+
+
+async def test_podcasts_are_listed_once_a_day(provider: KexpProvider) -> None:
+    """Omny is asked for the podcasts once, and its list is kept when it can't answer."""
+    service = _service()
+    provider._fetch_json = service  # type: ignore[method-assign]
+    with patch(TIME, return_value=1000.0):
+        await provider.browse("kexp://podcasts")
+        await provider.search("kexp", [MediaType.PODCAST])
+    assert _omny_requests(service) == 1
+    service.side_effect = None
+    service.return_value = None
+    with patch(TIME, return_value=1000.0 + 25 * 3600):
+        assert len(await provider.browse("kexp://podcasts")) == 3
+    assert _omny_requests(service) == 2
+
+
+def _omny_requests(service: AsyncMock) -> int:
+    """Return how often Omny was asked for the podcasts."""
+    return len([call for call in service.await_args_list if call.args[0] == OMNY_PROGRAMS_URL])
+
+
+async def test_a_podcast_and_its_episodes_come_from_its_feed(provider: KexpProvider) -> None:
+    """A podcast opens on its feed: its details and its episodes, the newest first."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    feed = AsyncMock(return_value=_feed())
+    with patch(FEED, feed):
+        podcast = await provider.get_podcast(LIVE_ON_KEXP)
+        episodes = [episode async for episode in provider.get_podcast_episodes(LIVE_ON_KEXP)]
+        episode = await provider.get_podcast_episode(HERMANOS)
+    assert (podcast.item_id, podcast.name, podcast.total_episodes) == (
+        LIVE_ON_KEXP,
+        "Live on KEXP",
+        2,
+    )
+    assert [episode.name for episode in episodes] == [
+        "Hermanos Gutiérrez (Live on KEXP)",
+        "Wednesday (Live on KEXP)",
+    ]
+    assert episode.item_id == HERMANOS
+    assert episode.duration == 1656
+    assert feed.await_args is not None
+    assert feed.await_args.kwargs["feed_url"].endswith(
+        "/856f4314-821f-46ca-bc8e-aa40002038f2/podcast.rss"
+    )
+
+
+async def test_an_episode_streams_from_its_feed(provider: KexpProvider) -> None:
+    """An episode plays the audio its feed links to, and can be seeked in."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    with patch(FEED, AsyncMock(return_value=_feed())):
+        details = await provider.get_stream_details(HERMANOS, MediaType.PODCAST_EPISODE)
+        with pytest.raises(MediaNotFoundError):
+            await provider.get_stream_details(
+                f"{LIVE_ON_KEXP} not-an-episode", MediaType.PODCAST_EPISODE
+            )
+    assert details.media_type == MediaType.PODCAST_EPISODE
+    assert details.stream_type == StreamType.HTTP
+    assert isinstance(details.path, str)
+    assert details.path.endswith(
+        "/639ac2ed-060f-4454-a736-b504013f3bce/audio.mp3?utm_source=Podcast"
+    )
+    assert details.audio_format.content_type == ContentType.MP3
+    assert details.can_seek
+
+
+async def test_an_unknown_podcast_is_not_found(provider: KexpProvider) -> None:
+    """A podcast KEXP doesn't publish is not found, without reading any feed."""
+    provider._fetch_json = _service()  # type: ignore[method-assign]
+    feed = AsyncMock(return_value=_feed())
+    with patch(FEED, feed), pytest.raises(MediaNotFoundError):
+        await provider.get_podcast("not-a-kexp-podcast")
+    feed.assert_not_awaited()
+
+
+def test_station_and_podcasts_count_for_searches(provider: KexpProvider) -> None:
+    """The station and the podcasts take part in search-based lookups."""
+    assert provider.supported_media_types == {
+        MediaType.RADIO,
+        MediaType.PODCAST,
+        MediaType.PODCAST_EPISODE,
+    }
 
 
 async def test_stream_details_wire_the_live_metadata(provider: KexpProvider) -> None:
@@ -357,3 +475,14 @@ async def test_a_rate_limit_without_a_wait_pauses_a_minute(provider: KexpProvide
     with patch(TIME, return_value=1059.0):
         await provider._fetch_json(PLAYS_URL, {})
     assert session.get.call_count == 1
+
+
+async def test_a_rate_limit_pauses_only_that_service(provider: KexpProvider) -> None:
+    """Omny asking to wait leaves the playlist service to be asked, and the other way round."""
+    session = _session_answer(provider, 429, headers={"Retry-After": "120"})
+    with patch(TIME, return_value=1000.0):
+        assert await provider._fetch_json(OMNY_PROGRAMS_URL, {}) is None
+        session.get.return_value.__aenter__.return_value.status = 200
+        assert await provider._fetch_json(PLAYS_URL, {}) is not None
+        assert await provider._fetch_json(OMNY_PROGRAMS_URL, {}) is None
+    assert session.get.call_count == 2

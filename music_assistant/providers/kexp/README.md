@@ -5,6 +5,9 @@ station. The stream is KEXP's AAC stream at 160 kbit/s (44.1 kHz stereo). Its IC
 each song, but carry no art, album or show, so what plays comes from the station's public
 playlist service (`https://api.kexp.org/v2/`), the one behind the playlist on kexp.org.
 
+The provider also lists the podcasts KEXP publishes, such as Live on KEXP and The Runcast, under
+a Podcasts folder next to the station.
+
 ## What a listener sees
 
 The DJs log every song as it goes on air. For each song the provider shows the title, artist and
@@ -46,13 +49,24 @@ title never takes the display back to an older play.
 The stream may start with a message of its own, up to 30 seconds, before the live audio. It
 joins the live audio where it is then, so the delay stays the same.
 
+## Podcasts
+
+KEXP publishes its podcasts on Omny. One request to Omny's programs service
+(`https://api.omny.fm/orgs/<KEXP>/programs`) lists them all with the feed of each, and the
+provider shows them by name, leaving out the ones Omny marks hidden or archived. A podcast's feed
+is read when it is opened, through the shared podcast helpers, and its episodes and their audio
+come from that feed. A search for KEXP finds every podcast, since they are all KEXP's; any other
+search finds a podcast when every word of it is in the podcast's name or description.
+
 ## Requests
 
 Every playing stream asks for updates every 5 seconds. Answers are kept for five seconds, so
 players on the station share one request, and a show is asked for only once, when its first
-play comes up. All requests go through one throttler, and a rate-limited answer pauses
-requests for as long as the service asks, or a minute. When the service does not answer, what
-is on display stays.
+play comes up. The list of podcasts is kept for a day, and a podcast's feed for six hours. All
+requests to the playlist service and to Omny go through one throttler, and a rate-limited
+answer pauses requests to that service for as long as it asks, or a minute. When the playlist
+service does not answer, what is on display stays; when Omny does not, the podcasts listed
+before stay.
 
 ## Logo
 

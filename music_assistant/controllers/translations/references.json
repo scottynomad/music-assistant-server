@@ -63,6 +63,7 @@
   "provider.jellyfin.config_entries.username.label": "common.config_entries.username.label",
   "provider.jellyfin.config_entries.verify_ssl.description": "common.config_entries.verify_ssl.description",
   "provider.jellyfin.config_entries.verify_ssl.label": "common.config_entries.verify_ssl.label",
+  "provider.kexp.media.folder.podcasts.name": "common.media.folder.podcasts.name",
   "provider.kion_music.media.folder.2000s.name": "common.media.folder.2000s.name",
   "provider.kion_music.media.folder.80s.name": "common.media.folder.80s.name",
   "provider.kion_music.media.folder.90s.name": "common.media.folder.90s.name",

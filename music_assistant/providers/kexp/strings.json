@@ -1,4 +1,11 @@
 {
+  "media": {
+    "folder": {
+      "podcasts": {
+        "name": "[%key:common::media::folder::podcasts::name%]"
+      }
+    }
+  },
   "manifest": {
     "description": "Stream KEXP 90.3 FM from Seattle, where the music matters."
   }

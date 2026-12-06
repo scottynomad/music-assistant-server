@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0">
+  <channel>
+    <title>Live on KEXP</title>
+    <link>https://www.kexp.org/podcasts/live-on-kexp/</link>
+    <description><![CDATA[<p>Full in-studio and remote performances recorded at KEXP.</p>]]></description>
+    <language>en-US</language>
+    <itunes:author>KEXP</itunes:author>
+    <itunes:category text="Music"></itunes:category>
+    <itunes:image href="https://www.omnycontent.com/d/playlist/bad5d079-8dcb-4630-8770-aa090049131d/18f3a48e-1c64-43e8-96e9-aa40002038ee/856f4314-821f-46ca-bc8e-aa40002038f2/image.jpg?size=Large" />
+    <item>
+      <title>Hermanos Gutiérrez (Live on KEXP)</title>
+      <description><![CDATA[<p>A session recorded in the KEXP gathering space.</p>]]></description>
+      <itunes:author>KEXP</itunes:author>
+      <itunes:image href="https://www.omnycontent.com/d/clips/bad5d079-8dcb-4630-8770-aa090049131d/18f3a48e-1c64-43e8-96e9-aa40002038ee/639ac2ed-060f-4454-a736-b504013f3bce/image.jpg?size=Large" />
+      <guid isPermaLink="false">639ac2ed-060f-4454-a736-b504013f3bce</guid>
+      <enclosure url="https://traffic.omny.fm/d/clips/bad5d079-8dcb-4630-8770-aa090049131d/18f3a48e-1c64-43e8-96e9-aa40002038ee/639ac2ed-060f-4454-a736-b504013f3bce/audio.mp3?utm_source=Podcast" length="39807007" type="audio/mpeg" />
+      <pubDate>Tue, 24 Nov 2026 12:00:00 +0000</pubDate>
+      <itunes:duration>1656</itunes:duration>
+    </item>
+    <item>
+      <title>Wednesday (Live on KEXP)</title>
+      <description><![CDATA[<p>A session recorded in the KEXP studio.</p>]]></description>
+      <itunes:author>KEXP</itunes:author>
+      <guid isPermaLink="false">5f1c2e9a-3b7d-4c1e-9a2f-b3e4d5c6a7f8</guid>
+      <enclosure url="https://traffic.omny.fm/d/clips/bad5d079-8dcb-4630-8770-aa090049131d/18f3a48e-1c64-43e8-96e9-aa40002038ee/5f1c2e9a-3b7d-4c1e-9a2f-b3e4d5c6a7f8/audio.mp3" length="31457280" type="audio/mpeg" />
+      <pubDate>Tue, 17 Nov 2026 12:00:00 +0000</pubDate>
+      <itunes:duration>1312</itunes:duration>
+    </item>
+  </channel>
+</rss>

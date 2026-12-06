@@ -1,0 +1,57 @@
+{
+  "Programs": [
+    {
+      "Id": "18f3a48e-1c64-43e8-96e9-aa40002038ee",
+      "Name": "Live on KEXP",
+      "Slug": "kexp-live-performances-podcast",
+      "Author": "KEXP",
+      "Description": "Full in-studio and remote performances recorded at KEXP.",
+      "ArtworkUrl": "https://www.omnycontent.com/d/programs/bad5d079-8dcb-4630-8770-aa090049131d/18f3a48e-1c64-43e8-96e9-aa40002038ee/image.jpg?t=1769005175&size=Medium",
+      "DefaultPlaylistId": "856f4314-821f-46ca-bc8e-aa40002038f2",
+      "Archived": false,
+      "Hidden": false,
+      "Categories": [
+        "Arts",
+        "Music",
+        "Music Interviews",
+        "Performing Arts"
+      ],
+      "SocialWeb": "https://www.kexp.org/podcasts/live-on-kexp/",
+      "OrganizationId": "bad5d079-8dcb-4630-8770-aa090049131d"
+    },
+    {
+      "Id": "2a8dbc3b-941c-445b-a311-aa400020390f",
+      "Name": "The Runcast with John Richards",
+      "Slug": "kexp-presents-music-that-matters",
+      "Author": "KEXP",
+      "Description": "John Richards talks music and life with listeners.",
+      "ArtworkUrl": "https://www.omnycontent.com/d/programs/bad5d079-8dcb-4630-8770-aa090049131d/2a8dbc3b-941c-445b-a311-aa400020390f/image.jpg?t=1653423805&size=Medium",
+      "DefaultPlaylistId": "02c3cab1-f35c-4281-94a8-aa400020391d",
+      "Archived": false,
+      "Hidden": false,
+      "Categories": [
+        "Music",
+        "Fitness"
+      ],
+      "SocialWeb": "https://www.kexp.org/podcasts/weekly-mix/",
+      "OrganizationId": "bad5d079-8dcb-4630-8770-aa090049131d"
+    },
+    {
+      "Id": "32b2ac38-5a48-4300-9fa6-aa40002038b5",
+      "Name": "In Our Headphones",
+      "Slug": "kexp-song-of-the-day",
+      "Author": "KEXP",
+      "Description": "A song the KEXP DJs can't stop playing, every weekday.",
+      "ArtworkUrl": "https://www.omnycontent.com/d/programs/bad5d079-8dcb-4630-8770-aa090049131d/32b2ac38-5a48-4300-9fa6-aa40002038b5/image.jpg?t=1769004578&size=Medium",
+      "DefaultPlaylistId": "4ac1c451-4315-4096-ab9b-aa40002038c4",
+      "Archived": false,
+      "Hidden": false,
+      "Categories": [
+        "Music",
+        "Music Commentary"
+      ],
+      "SocialWeb": "https://www.kexp.org/podcasts/in-our-headphones",
+      "OrganizationId": "bad5d079-8dcb-4630-8770-aa090049131d"
+    }
+  ]
+}
