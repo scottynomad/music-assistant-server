@@ -9,18 +9,15 @@ The provider also lists the podcasts KEXP publishes, such as Live on KEXP and Th
 a Podcasts folder next to the station, and the shows of the last two weeks under Past shows,
 played from KEXP's archive with the songs they played.
 
+This provider is not made, supported or endorsed by KEXP. It is an unofficial integration that
+uses the public services behind kexp.org. Report problems with it to Music Assistant, not to the
+station.
+
 ## What a listener sees
 
-The DJs log every song as it goes on air. For each song the provider shows the title, artist and
-album, the album art the playlist links to (or a gold record when it links none), and a
-description: the show and its hosts, whether the song is a live performance, a listener request
-or by a local artist, and the notes the DJ wrote about it. A player without an album line shows
-the first line of the description, the show, in its place.
-
-Between songs the DJ talks. The playlist logs those air breaks without a song, and the provider
-shows the show instead: the program as title, the hosts as artist, and the host's picture. A
-song logged more than 20 minutes ago is no longer taken for what plays, and the show is shown
-then too. Without any of it the player shows the station.
+For each song the provider gives the player the artwork, title, artist, album and the DJ's
+notes; how much of that shows depends on the player. A song without artwork shows a gold record.
+Between songs it shows the show and its hosts instead, and with nothing to show, the station.
 
 ## The song's recording
 
@@ -121,7 +118,7 @@ for again after 1, 2 and 4 seconds, and playback stops after that.
 
 The provider icons (`icon.svg`, `icon_monochrome.svg`) redraw the four bars of the KEXP logo.
 The station image is loaded from kexp.org and is not part of this repository. The logo and the
-name belong to KEXP; Music Assistant is not connected with the station.
+name belong to KEXP.
 
 The gold record (`media/no_artwork.jpg`) was drawn for this provider. It reaches players through
 the image proxy, which asks the provider for it by its path.
