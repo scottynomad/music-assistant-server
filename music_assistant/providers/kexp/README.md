@@ -18,6 +18,13 @@ shows the show instead: the program as title, the hosts as artist, and the host'
 song logged more than 20 minutes ago is no longer taken for what plays, and the show is shown
 then too. Without any of it the player shows the station.
 
+## The song's recording
+
+KEXP links most songs to their MusicBrainz recording. The provider names that recording as the
+song's uri in the now-playing data (`external://track/musicbrainz_recordingid:<id>`): the
+recording itself, rather than an artist and title that other recordings share. A song KEXP links
+to no recording names none.
+
 ## Timing
 
 A play's airdate is when it went on air in the studio. The listener hears it after the

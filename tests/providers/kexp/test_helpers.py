@@ -78,6 +78,16 @@ def test_parse_play_reads_a_song() -> None:
     assert song.comment.startswith("Second studio album")
     assert song.show_id == 68504
     assert song.airdate == _at("2026-12-05T15:40:50-08:00")
+    assert song.recording_id == "5dfdfc53-7303-40af-b2f1-1e63174703d6"
+
+
+def test_parse_play_drops_a_malformed_recording_id() -> None:
+    """A recording id that is no MusicBrainz id is left out."""
+    raw = _fixture("plays")["results"][0]
+    for recording_id in (None, "", "not-an-mbid"):
+        play = parse_play({**raw, "recording_id": recording_id})
+        assert play is not None
+        assert play.recording_id is None
 
 
 def test_parse_play_reads_an_air_break() -> None:
@@ -174,6 +184,20 @@ def test_a_song_shows_its_details_and_the_show() -> None:
     assert metadata.elapsed_time == 100 - STREAM_DELAY
     assert metadata.elapsed_time_last_updated == at
     assert metadata.duration is None
+
+
+def test_a_song_names_its_recording() -> None:
+    """A song names the MusicBrainz recording it is, so the server can find it by that."""
+    song = parse_plays(_fixture("plays"))[1]
+    metadata = build_stream_metadata(song, None, song.airdate)
+    assert metadata is not None
+    assert metadata.uri == (
+        "external://track/musicbrainz_recordingid:5dfdfc53-7303-40af-b2f1-1e63174703d6"
+    )
+    unknown = build_stream_metadata(replace(song, recording_id=None), None, song.airdate)
+    assert unknown is not None
+    assert unknown.uri is None
+    assert not same_display(metadata, unknown)
 
 
 def test_a_song_names_what_is_special_about_it() -> None:

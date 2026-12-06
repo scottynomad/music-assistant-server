@@ -7,11 +7,14 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
-from music_assistant_models.enums import ImageType
+from music_assistant_models.enums import ExternalID, ImageType, MediaType
+from music_assistant_models.helpers import create_uri
 from music_assistant_models.media_items import MediaItemImage, ProviderMapping, Radio
 from music_assistant_models.streamdetails import StreamMetadata
 
+from music_assistant.constants import EXTERNAL_ID_PROVIDER
 from music_assistant.helpers.datetime import from_iso_string
+from music_assistant.helpers.external_ids import external_item_id, is_valid_mbid
 
 from .constants import (
     STALE_TRACK_AGE,
@@ -33,6 +36,7 @@ class KexpPlay:
     song: str | None
     artist: str | None
     album: str | None
+    recording_id: str | None
     image_url: str | None
     comment: str | None
     is_live: bool
@@ -128,6 +132,7 @@ def parse_play(raw: dict[str, Any]) -> KexpPlay | None:
         song=song,
         artist=_text(raw.get("artist")),
         album=_text(raw.get("album")),
+        recording_id=_mbid(raw.get("recording_id")),
         image_url=_text(raw.get("image_uri")),
         comment=_text(raw.get("comment")),
         is_live=bool(raw.get("is_live")),
@@ -234,6 +239,7 @@ def build_stream_metadata(
             album=play.album,
             image_url=play.image_url or no_artwork_url,
             description=_track_description(play, show),
+            uri=_recording_uri(play.recording_id),
             elapsed_time=max(0, at - heard_from),
             elapsed_time_last_updated=at,
         )
@@ -250,20 +256,14 @@ def build_stream_metadata(
 
 def same_display(shown: StreamMetadata | None, new: StreamMetadata | None) -> bool:
     """
-    Return whether new stream metadata shows the same as the metadata on display.
+    Return whether new stream metadata shows the same song as the metadata on display.
 
     :param shown: The stream metadata on display.
     :param new: The stream metadata built from the latest answer.
     """
     if shown is None or new is None:
         return shown is new
-    return (shown.title, shown.artist, shown.album, shown.image_url, shown.description) == (
-        new.title,
-        new.artist,
-        new.album,
-        new.image_url,
-        new.description,
-    )
+    return _shown_parts(shown) == _shown_parts(new)
 
 
 def _track_description(play: KexpPlay, show: KexpShow | None) -> str | None:
@@ -285,6 +285,26 @@ def _track_description(play: KexpPlay, show: KexpShow | None) -> str | None:
     return "\n\n".join(parts) or None
 
 
+def _shown_parts(metadata: StreamMetadata) -> tuple[str | None, ...]:
+    """Return the parts of stream metadata a listener sees, and the song it names."""
+    return (
+        metadata.title,
+        metadata.artist,
+        metadata.album,
+        metadata.image_url,
+        metadata.description,
+        metadata.uri,
+    )
+
+
+def _recording_uri(recording_id: str | None) -> str | None:
+    """Return the uri of the track a MusicBrainz recording is, or None without a recording."""
+    if recording_id is None:
+        return None
+    item_id = external_item_id(ExternalID.MB_RECORDING, recording_id)
+    return create_uri(MediaType.TRACK, EXTERNAL_ID_PROVIDER, item_id)
+
+
 def _comparable(text: str | None) -> str:
     """Return text with only its letters and digits, lowercase, for comparing titles."""
     if not text:
@@ -298,6 +318,12 @@ def _text(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     return value.strip() or None
+
+
+def _mbid(value: Any) -> str | None:
+    """Return a MusicBrainz id from the service, or None when it is absent or malformed."""
+    text = _text(value)
+    return text if text and is_valid_mbid(text) else None
 
 
 def _as_int(value: Any) -> int | None:
