@@ -35,14 +35,15 @@ from music_assistant_models.errors import (
 from music_assistant_models.media_items import Track
 from music_assistant_models.player import PlayerOptionValueType  # noqa: TC002
 
-from music_assistant.constants import CONF_PLAY_MEDIA_OVERRIDES_GROUP
+from music_assistant.constants import CONF_PLAY_MEDIA_OVERRIDES_GROUP, EXTERNAL_ID_PROVIDER
 from music_assistant.controllers.player_queues.constants import SKIP_END_MARGIN
 from music_assistant.controllers.webserver.helpers.auth_middleware import (
     get_current_user,
     set_current_user,
 )
 from music_assistant.helpers.api import api_command
-from music_assistant.helpers.provider_access import resolve_queue_item_user
+from music_assistant.helpers.external_ids import parse_external_item_id
+from music_assistant.helpers.provider_access import has_visible_source, resolve_queue_item_user
 from music_assistant.helpers.uri import parse_uri
 from music_assistant.models.player import Player, PlayerMedia
 
@@ -560,8 +561,9 @@ class PlaybackMixin(_PlayerControllerBase):
         """
         Return the track that currently plays on the given player.
 
-        For a radio station, or a source that only reports artist and title, the track is
-        looked up by name. Returns None when nothing plays or it can not be told which
+        For a radio station the track is looked up by the uri the station names for its song,
+        such as its MusicBrainz recording, or else by name, as it is for a source that only
+        reports artist and title. Returns None when nothing plays or it can not be told which
         track plays.
 
         :param player_id: The player to get the currently playing track for.
@@ -1182,8 +1184,19 @@ class PlaybackMixin(_PlayerControllerBase):
             if current_item.media_item.media_type != MediaType.RADIO:
                 return current_item.media_item
             # if we're playing a radio station, try to resolve the currently playing track
+            streamdetails = current_item.streamdetails
+            # a station that names the song by its uri, such as the MusicBrainz recording it
+            # plays, is matched by that rather than by its name
+            if (
+                streamdetails
+                and streamdetails.stream_metadata
+                and (song_uri := streamdetails.stream_metadata.uri)
+                and (song := await self._get_item_by_uri(song_uri, library_only))
+                and song.media_type == MediaType.TRACK
+            ):
+                return song
             if not (
-                (streamdetails := current_item.streamdetails)
+                streamdetails
                 and (stream_title := streamdetails.stream_title)
                 and " - " in stream_title
             ):
@@ -1233,7 +1246,8 @@ class PlaybackMixin(_PlayerControllerBase):
         """
         Return the media item a uri reported by a player points to, if it can be resolved.
 
-        :param uri: The uri the player reports for its current media.
+        :param uri: The uri the player reports for its current media, or a radio station for
+            the song it plays.
         :param library_only: Look up a track in the library only.
         """
         with suppress(MusicAssistantError):
@@ -1244,6 +1258,8 @@ class PlaybackMixin(_PlayerControllerBase):
             if library_only:
                 if media_type != MediaType.TRACK:
                     return None
+                if provider == EXTERNAL_ID_PROVIDER:
+                    return await self._library_track_by_external_item_id(item_id)
                 return await self.mass.music.tracks.get_visible_library_item_by_prov_id(
                     item_id, provider
                 )
@@ -1253,4 +1269,20 @@ class PlaybackMixin(_PlayerControllerBase):
                     media_type, item_id, provider, allow_update_metadata=False
                 ),
             )
+        return None
+
+    async def _library_track_by_external_item_id(self, item_id: str) -> Track | None:
+        """
+        Return the library track an external item id names, on a source the user may see.
+
+        :param item_id: Item id as external_item_id() builds it.
+        :raises InvalidProviderID: The item id is no valid external item id.
+        """
+        external_id_type, external_id = parse_external_item_id(item_id)
+        user = get_current_user()
+        for track in await self.mass.music.tracks.get_library_items_by_external_id(
+            external_id, external_id_type, limit=None
+        ):
+            if has_visible_source(self.mass, track.provider_mappings, user):
+                return track
         return None
