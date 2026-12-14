@@ -48,6 +48,11 @@ def _refresh_task_id(protocol_id: str) -> str:
 class SonosPlayerProvider(PlayerProvider):
     """Sonos Player provider."""
 
+    # the speakers hold the streamserver address: in their event subscriptions and in the
+    # playback session a cloud queue was loaded into. Only a reconnect (and a new session)
+    # moves them to a new one
+    reload_on_streams_network_change = True
+
     _ignored_disabled_players: set[str]
     _pending_setup_tasks: set[str]
     _pending_refresh_tasks: set[str]
