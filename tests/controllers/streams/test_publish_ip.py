@@ -171,3 +171,80 @@ async def test_publish_ip_entry_rejects_hostnames(
             config.update({CONF_PUBLISH_IP: value})
     else:
         config.update({CONF_PUBLISH_IP: value})
+
+
+# the address a router hands this host after it restarted
+NEW_HOST_IP = "192.168.1.42"
+
+
+async def _check_publish_ip_with(
+    streams_controller: StreamsController, host_addresses: tuple[str, ...]
+) -> None:
+    """Run one publish IP check against the given host addresses."""
+    with patch(
+        "music_assistant.controllers.streams.controller.get_publish_ip_candidates",
+        AsyncMock(return_value=host_addresses),
+    ):
+        await streams_controller._check_publish_ip()
+
+
+async def test_publish_ip_follows_a_changed_host_address(
+    streams_controller: StreamsController, mass_minimal: MusicAssistant
+) -> None:
+    """An auto-detected publish IP the host lost moves to its new address, once it stays gone."""
+    await setup_streams(streams_controller, mass_minimal, bind_ip="0.0.0.0")
+    new_addresses = (NEW_HOST_IP, *ALL_ADDRESSES[1:])
+
+    with patch.object(
+        streams_controller, "_reload_network_dependent_providers", AsyncMock()
+    ) as reload_providers:
+        await _check_publish_ip_with(streams_controller, new_addresses)
+        assert streams_controller.publish_ip == ALL_ADDRESSES[0]
+        reload_providers.assert_not_awaited()
+
+        await _check_publish_ip_with(streams_controller, new_addresses)
+
+    assert streams_controller.publish_ip == NEW_HOST_IP
+    assert streams_controller.base_url == f"http://{NEW_HOST_IP}:{streams_controller.publish_port}"
+    reload_providers.assert_awaited_once()
+
+
+async def test_publish_ip_that_returns_is_kept(
+    streams_controller: StreamsController, mass_minimal: MusicAssistant
+) -> None:
+    """An address that is gone for a single check (a lease renewal) stays published."""
+    await setup_streams(streams_controller, mass_minimal, bind_ip="0.0.0.0")
+
+    await _check_publish_ip_with(streams_controller, (NEW_HOST_IP,))
+    await _check_publish_ip_with(streams_controller, ALL_ADDRESSES)
+    await _check_publish_ip_with(streams_controller, (NEW_HOST_IP,))
+
+    assert streams_controller.publish_ip == ALL_ADDRESSES[0]
+
+
+async def test_publish_ip_still_on_the_host_is_kept(
+    streams_controller: StreamsController, mass_minimal: MusicAssistant
+) -> None:
+    """A new address ranked above the published one does not move players that reach it."""
+    await setup_streams(streams_controller, mass_minimal, bind_ip="0.0.0.0")
+
+    for _ in range(2):
+        await _check_publish_ip_with(streams_controller, (NEW_HOST_IP, *ALL_ADDRESSES))
+
+    assert streams_controller.publish_ip == ALL_ADDRESSES[0]
+
+
+@pytest.mark.parametrize(
+    ("bind_ip", "publish_ip"),
+    [(LOOPBACK_IP, CONF_VALUE_AUTO), ("0.0.0.0", EXTERNAL_PUBLISH_IP)],
+)
+async def test_fixed_publish_ip_is_not_watched(
+    streams_controller: StreamsController,
+    mass_minimal: MusicAssistant,
+    bind_ip: str,
+    publish_ip: str,
+) -> None:
+    """A publish IP set by the bind or publish setting is never replaced by the watch."""
+    await setup_streams(streams_controller, mass_minimal, bind_ip=bind_ip, publish_ip=publish_ip)
+
+    assert streams_controller._publish_ip_watch is None

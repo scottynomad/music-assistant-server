@@ -386,3 +386,8 @@ async def test_discovery_skips_a_manual_speaker_that_is_part_of_a_set(
 
     player_class.return_value.setup.assert_awaited_once()
     assert "(manual IP) as it is part of another player's set" in caplog.text
+
+
+def test_provider_reloads_when_the_streamserver_moves() -> None:
+    """The speakers hold the streamserver address, so a new one needs the provider reloaded."""
+    assert SonosPlayerProvider.reload_on_streams_network_change is True

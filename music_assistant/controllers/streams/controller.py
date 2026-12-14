@@ -198,6 +198,9 @@ if TYPE_CHECKING:
 
 isfile = wrap(os.path.isfile)
 
+# how often an auto-detected publish IP is checked against the addresses the host holds now
+PUBLISH_IP_CHECK_INTERVAL = 60
+
 # the headers of every part of an HLS stream, which has a length of its own. A Cast receiver
 # fetches the parts from the web page of its app, which only reads what allows its origin
 _HLS_HEADERS = {
@@ -276,6 +279,10 @@ class StreamsController(CoreController):
         self._publish_addresses: list[str] = []
         # the network as it was at the previous setup, to spot a runtime change
         self._network_fingerprint: tuple[str, str, int, tuple[str, ...]] | None = None
+        # follows the host to a new address while the publish IP is auto-detected
+        self._publish_ip_watch: asyncio.Task[None] | None = None
+        # whether the previous check found the publish IP gone from the host
+        self._publish_ip_missing = False
         self.audio = StreamsAudio(mass)
         self.audio_processing = AudioProcessingManager(mass)
         self._audio_analysis = AudioAnalysisController(self)
@@ -719,6 +726,14 @@ class StreamsController(CoreController):
             self.publish_port,
         )
         await self._reload_network_dependent_providers()
+        self._publish_ip_missing = False
+        if self._publish_ip_watch is not None:
+            self._publish_ip_watch.cancel()
+            self._publish_ip_watch = None
+        if self._follows_host_address():
+            self._publish_ip_watch = self.mass.create_task(
+                self._watch_publish_ip(), task_name="streams_publish_ip_watch"
+            )
 
     async def post_setup(self) -> None:
         """Handle logic after all core controllers have been set up."""
@@ -731,6 +746,9 @@ class StreamsController(CoreController):
 
     async def close(self) -> None:
         """Cleanup on exit."""
+        if self._publish_ip_watch is not None:
+            self._publish_ip_watch.cancel()
+            self._publish_ip_watch = None
         await self._audio_analysis.close()
         await self.live_announcements.close()
         await self._server.close()
@@ -3489,6 +3507,51 @@ class StreamsController(CoreController):
         # only mark the new network as applied once the loop completed, so a run cut short
         # by a second config change runs again on the next reload
         self._network_fingerprint = current
+
+    def _follows_host_address(self) -> bool:
+        """Return whether the publish IP is auto-detected, and so moves with the host's address."""
+        return self._configured_publish_ip is None and (
+            not self._bind_ip or self._bind_ip in WILDCARD_BIND_IPS
+        )
+
+    async def _watch_publish_ip(self) -> None:
+        """Check the publish IP against the host's addresses until the streamserver closes."""
+        while True:
+            await asyncio.sleep(PUBLISH_IP_CHECK_INTERVAL)
+            try:
+                await self._check_publish_ip()
+            except OSError as err:
+                self.logger.debug("Checking the published IP address failed: %s", err)
+
+    async def _check_publish_ip(self) -> None:
+        """Move the publish IP to the host's address now, once the previous one is gone."""
+        # a DHCP lease that changes (a router that restarted) takes the address players are
+        # handed away from this host: every stream URL would lead nowhere until a restart
+        publish_candidates = await get_publish_ip_candidates(include_ipv6=True)
+        if not publish_candidates or self.publish_ip in publish_candidates:
+            self._publish_ip_missing = False
+            return
+        if not self._publish_ip_missing:
+            # an address can be gone for a moment while its lease is renewed: only one that
+            # stays away for a second check is replaced
+            self._publish_ip_missing = True
+            self.logger.debug(
+                "Published IP address %s is no longer one of this host's addresses %s",
+                self.publish_ip,
+                publish_candidates,
+            )
+            return
+        self._publish_ip_missing = False
+        previous_publish_ip = self.publish_ip
+        self._resolve_publish_state(self._bind_ip, publish_candidates)
+        self.logger.warning(
+            "This host's address %s is gone, players are now told to reach the streamserver "
+            "on %s:%s. Give this host a fixed IP address to keep it from changing",
+            previous_publish_ip,
+            self.publish_ip,
+            self.publish_port,
+        )
+        await self._reload_network_dependent_providers()
 
     def _setup_derived_loggers(self, config: CoreConfig) -> None:
         """Set up the log level of the audio, ffmpeg and smart fades loggers."""
